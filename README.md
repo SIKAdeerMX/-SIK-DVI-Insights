@@ -1,8 +1,10 @@
-# [SIK] DVI Insights 0.4.172
+# [SIK] DVI Insights 0.4.173
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.173 适配正式服 1.0.6525。同步家园兑换点、炼金产量和未完成地牢装备的禁售估值。生活首领技能页随新版选料更新成本参考。
 
 0.4.172 适配正式服 1.0.6403。战斗预估沿用上一次攻击的剩余进度，计入四件地牢套装攻速。炼金同时统计仓库和背包材料，计算 99 级后的首领精华额外速度。首领精华每件按 0.75 点，跟随精华优先设置。
 
@@ -155,6 +157,8 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.173 supports live build 1.0.6525. It updates Home conversion values, Cauldron yields and valuation for untradeable unfinished dungeon gear. The skilling boss cost reference follows the new skill panel's feed preview.
 
 0.4.172 supports live build 1.0.6403. Combat forecasts carry swing progress between monsters and account for four-piece dungeon set speed. Cauldron forecasts include carried materials and the Boss essence speed bonus above level 99. Boss feed estimates use 0.75 points per essence and follow the Essence First setting.
 
