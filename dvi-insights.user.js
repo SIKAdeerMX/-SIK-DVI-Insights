@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.173
+// @version      0.4.174
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -8923,7 +8923,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.173";
+  const PLUGIN_VERSION = "0.4.174";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -11002,7 +11002,9 @@ SOFTWARE.
   store.subscribeBatches((batch) => {
     if (!observesCurrentActivity()) return;
     activityMonitor.events(store.observationPlayer(), batch);
-    scheduleNative();
+    if (!document.hidden && document.querySelector(openInventorySelector))
+      scheduleActivityRefresh();
+    else scheduleNative();
   });
   function activityMetricHtml(label, value, title = "", highlight = false) {
     const color = highlight ? " dvi-income-above" : "";
@@ -26707,6 +26709,12 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
     for (const change of records) {
       const node = change.target.nodeType === 3 ? change.target.parentElement : change.target;
       if (!node?.matches || !hasEffect(change)) continue;
+      // Native paints this XP percentage itself. No Insights panel reads the label.
+      if (
+        node.matches("[data-plan-progress-text]") &&
+        (change.type === "characterData" || change.type === "childList")
+      )
+        continue;
       let scope = nodes.get(node);
       if (scope === undefined) {
         scope = node.matches(".tip[data-tip]")
@@ -26850,6 +26858,37 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
     nativeStateStamp = null,
     nativeStateTimer = null,
     nativeQuotes = null;
+  function refreshInventoryState() {
+    if (
+      inventoryQuoteLists.some(
+        (list) =>
+          list.isConnected &&
+          list.matches(".dvi-bank-sorted,.dvi-market-sorted") &&
+          !list.closest("[hidden]"),
+      )
+    )
+      scheduleInventorySurfaces();
+    else if (
+      inventoryQuoteDetails.some((detail) => detail.isConnected && !detail.closest("[hidden]"))
+    )
+      scheduleInventorySurfaces(false);
+    scheduleNativeTip();
+  }
+  function scheduleActivityRefresh() {
+    if (document.hidden || nativeStateTimer !== null) return;
+    nativeStateTimer = setTimeout(() => {
+      nativeStateTimer = null;
+      if (document.hidden) return;
+      if (!document.querySelector(openInventorySelector)) {
+        scheduleNative();
+        return;
+      }
+      // Production and combat continue behind the inventory. Keep counting each
+      // event, but only refresh activity and any visible, data-dependent prices.
+      renderCurrentActivity();
+      refreshInventoryState();
+    }, 650);
+  }
   store.subscribe(() => {
     const p = store.state.player,
       id = p?.id;
@@ -26884,29 +26923,9 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
       nativeStateTimer = null;
       scheduleNative();
     } else if (quoteChanged && document.querySelector(openInventorySelector)) {
-      if (
-        inventoryQuoteLists.some(
-          (list) =>
-            list.isConnected &&
-            list.matches(".dvi-bank-sorted,.dvi-market-sorted") &&
-            !list.closest("[hidden]"),
-        )
-      )
-        scheduleInventorySurfaces();
-      else if (
-        inventoryQuoteDetails.some((detail) => detail.isConnected && !detail.closest("[hidden]"))
-      )
-        scheduleInventorySurfaces(false);
-      scheduleNativeTip();
-    } else if (
-      (quoteChanged || p?.route || p?.enhance) &&
-      !document.hidden &&
-      nativeStateTimer === null
-    ) {
-      nativeStateTimer = setTimeout(() => {
-        nativeStateTimer = null;
-        scheduleNative();
-      }, 650);
+      refreshInventoryState();
+    } else if (quoteChanged || p?.route || p?.enhance) {
+      scheduleActivityRefresh();
     }
   });
   scheduleNative();
