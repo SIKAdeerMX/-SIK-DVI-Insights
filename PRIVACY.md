@@ -25,6 +25,7 @@ Local storage entries on the game origin:
 | `dvi-assistant.price-history.v1` | Public historical price summaries by exact item variant; no buyer or seller identities |
 | `dvi-insights.offline-before.v1` | The latest character's internal ID, tick, summed inventory, collection counters, coins, active potion times/rarity buckets, and discard mode, for offline accounting |
 | `dvi-insights.home-timers.v1` | The latest character's internal ID, tick, pending home room/station jobs and undismissed completion notices, for completion reminders across reconnects |
+| `dvi-insights.dungeon-last.v1.<character ID>` | The last confirmed personal dungeon payout per character, with finish tick, starting floor, duration, outcome and solo/party mode. 每个角色只保留一趟已确认的个人经验和对应战果，供刷新后恢复经验/小时。 |
 | `dvi-insights.public-market.v1` | Public item prices and generation time plus shared five-minute request cooldown; no character data or order identities |
 | `dvi-insights.update-check.v1` | Last check attempt/success times, a failure flag, latest public version and dismissed version; no character data |
 | `dvi-insights.observations.v1` | Up to 1,440 observation buckets from the last 12 hours: internal character ID, task/configuration signature, observed duration, item/XP/consumption counters; no unobserved time or coordinates |

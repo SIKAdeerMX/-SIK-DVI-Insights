@@ -1,8 +1,18 @@
-# [SIK] DVI Insights 0.4.174
+# [SIK] DVI Insights 0.4.179
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.179 减少跑路时家园倒计时的重建与存储写入，跟任务走时只刷新相关行动信息。
+
+0.4.178 缩小地牢和炼金字体规则的匹配范围，连续地牢按每趟个人结算更新经验/小时。
+
+0.4.177 减少药水倒计时引起的界面重建，地牢车速和经验行在战况重绘时保留。
+
+0.4.176 提亮浅色主题地牢战况面板的文字。
+
+0.4.175 释放旧排序节点，地牢按已结算趟数展示平均车速与个人经验/小时。
 
 0.4.174 减少仓库和市场打开时后台行动与经验进度引发的整页刷新。
 
@@ -159,6 +169,16 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.179 reuses home countdown rows during travel, batches unchanged timer saves, and refreshes only the active task when walking along a route.
+
+0.4.178 scopes dungeon and alchemy typography and updates personal XP/hour from each dungeon run's settlement.
+
+0.4.177 avoids rebuilding potion countdown rows and keeps dungeon pace and XP visible through native panel repaints.
+
+0.4.176 improves text contrast in the native dungeon combat panel in the light theme.
+
+0.4.175 releases obsolete sorting nodes and shows dungeon pace and personal XP per hour after each completed run.
 
 0.4.174 reduces full-page scans during background activity and XP progress updates while the bank or market is open.
 
