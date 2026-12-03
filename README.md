@@ -1,8 +1,16 @@
-# [SIK] DVI Insights 0.4.183
+# [SIK] DVI Insights 0.4.187
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.187 炼金表入口沿用炼金锅清空按钮的样式。搜索和升级目标输入框取消聚焦高亮外圈。目标等级从下一等级开始，手动调整后保留输入。
+
+0.4.186 炼金锅和钥匙制作菜单增加期望日利和升级计算，可查看升到目标等级的预计时间及材料缺口。蒸馏按所选材料的实际配比，钥匙按当前品质。炼金表多选项采用底色和细边框。
+
+0.4.185 炼金表入口融入技能页工具栏，表格采用暖白和石墨黑配色。点选项整行即可连续多选，再点一次取消。
+
+0.4.184 在炼金技能页直接打开炼金表。任务、品质、材料条件均可下拉多选，支持按市场在售量排序。家园点数补齐种子、箭矢和新增兑换物品的图标。
 
 0.4.183 技能首领前三种喂料直接显示为紧凑的三行，保留库存和金币/积分。
 
@@ -177,6 +185,14 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.187 styles the alchemy table shortcut like the cauldron’s Clear button and removes focus halos from the table search and alchemy target fields. The target starts at the next level and keeps manual edits through refreshes.
+
+0.4.186 adds daily profit and target-level estimates to the cauldron and key bench. Preview time and material shortfalls using the selected distilling mix or key tier. Selected filters have a tinted background and thin outline.
+
+0.4.185 places the alchemy table alongside the skill page tools and adds warm ivory and graphite themes. Click or tap anywhere on a filter option to toggle it and keep choosing.
+
+0.4.184 opens the alchemy table from the Alchemy skill page. Select multiple essences, qualities and material filters and sort by the quantity for sale. The home points table includes game icons for seeds, arrows and new exchange items.
 
 0.4.183 shows the top three skill boss feeds immediately, with stock and coins per point on each row.
 
