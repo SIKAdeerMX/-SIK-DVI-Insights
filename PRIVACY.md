@@ -28,6 +28,7 @@ Local storage entries on the game origin:
 | `dvi-insights.dungeon-last.v1.<character ID>` | The last confirmed personal dungeon payout per character, with finish tick, starting floor, duration, outcome and solo/party mode. 每个角色只保留一趟已确认的个人经验和对应战果，供刷新后恢复经验/小时。 |
 | `dvi-insights.public-market.v1` | Public item prices and generation time plus shared five-minute request cooldown; no character data or order identities |
 | `dvi-insights.update-check.v1` | Last check attempt/success times, a failure flag, latest public version and dismissed version; no character data |
+| `dvi-insights.combat-run.v1.<character ID>` | Current local combat task, tick coverage, confirmed item quantities and segment coin changes. Saved on task boundaries and periodically while active. | 
 | `dvi-insights.observations.v1` | Up to 1,440 observation buckets from the last 12 hours: internal character ID, task/configuration signature, observed duration, item/XP/consumption counters; no unobserved time or coordinates |
 | `dvi-insights.observations.before-clock-fix.v1` | One local backup of the old observation buckets when upgrading to the corrected snapshot clock; excluded from active calculations and kept until manually removed |
 | `dvi-insights.observations.before-socket-fix.v1` | One local backup of 0.4.91 observations when upgrading to single-receipt socket accounting; excluded from active calculations and kept until manually removed |

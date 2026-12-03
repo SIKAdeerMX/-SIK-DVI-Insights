@@ -1,8 +1,16 @@
-# [SIK] DVI Insights 0.4.179
+# [SIK] DVI Insights 0.4.183
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.183 技能首领前三种喂料直接显示为紧凑的三行，保留库存和金币/积分。
+
+0.4.182 技能首领的喂料推荐默认收为一行。炼金锅工具栏的「炼金表」列出各材料的经验/小时，支持点击表头排序。
+
+0.4.181 在新版技能首领面板显示前三种喂料，炼金锅可按每单位精华的金币成本排序，并可展开全材料排行。
+
+0.4.180 普通战斗可在收入标题展开本趟物品掉落。按角色保存并续接可核实的离线分段。
 
 0.4.179 减少跑路时家园倒计时的重建与存储写入，跟任务走时只刷新相关行动信息。
 
@@ -169,6 +177,14 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.183 shows the top three skill boss feeds immediately, with stock and coins per point on each row.
+
+0.4.182 folds skill boss feed picks into one line and adds sortable XP/h to the Alchemy table in the cauldron toolbar.
+
+0.4.181 shows the three best-value feeds in the skill boss panel and a sortable cost-per-essence column inside the cauldron. The full material catalog remains available.
+
+0.4.180 tracks confirmed loot for the current combat task, including matching offline segments. Expand Loot in the income header to see item icons and quantities.
 
 0.4.179 reuses home countdown rows during travel, batches unchanged timer saves, and refreshes only the active task when walking along a route.
 
