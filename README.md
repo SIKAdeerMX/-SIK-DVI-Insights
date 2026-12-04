@@ -1,8 +1,12 @@
-# [SIK] DVI Insights 0.4.187
+# [SIK] DVI Insights 0.4.188
+
+[中文安装包 / Download 0.4.188](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.188.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.188 适配游戏 1.0.6985。炼金表和目标等级估算使用新版逐材料经验与品质速度。生活预测计入钥匙碎片及三种新耳环的对应加成。
 
 0.4.187 炼金表入口沿用炼金锅清空按钮的样式。搜索和升级目标输入框取消聚焦高亮外圈。目标等级从下一等级开始，手动调整后保留输入。
 
@@ -185,6 +189,8 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.188 supports game build 1.0.6985. Alchemy rankings and level estimates use the updated per-material XP and rarity rates. Work forecasts include expected key fragments and the applicable bonuses from the three new earrings.
 
 0.4.187 styles the alchemy table shortcut like the cauldron’s Clear button and removes focus halos from the table search and alchemy target fields. The target starts at the next level and keeps manual edits through refreshes.
 
