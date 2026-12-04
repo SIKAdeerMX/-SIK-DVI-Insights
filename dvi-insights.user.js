@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.188
+// @version      0.4.189
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -6999,7 +6999,6 @@ SOFTWARE.
       "自最早可核实的战斗记录起。": "Since the earliest confirmed combat record.",
       "从本趟战斗开始累计。": "Since this combat task started.",
       "掉落 {n} 种": "Loot ({n})",
-      "再看 {n} 种": "Show {n} more",
       尚无已确认的物品掉落: "No confirmed item drops yet.",
       "离线金币净变动 {n}，未计入实测日入。":
         "Offline coin change {n}, excluded from measured income.",
@@ -8175,7 +8174,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.188";
+  const PLUGIN_VERSION = "0.4.189";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -9875,7 +9874,7 @@ SOFTWARE.
       button.setAttribute("aria-controls", "dvi-combat-loot");
       heading.classList.add("dvi-loot-heading");
       heading.append(button);
-      view = { button, panel: null, rows: new Map(), revision: -1, run: null, all: false, ids: [] };
+      view = { button, panel: null, rows: new Map(), revision: -1, run: null, ids: [] };
       lootPanels.set(box, view);
       button.onclick = () => {
         if (view.panel) {
@@ -9886,22 +9885,15 @@ SOFTWARE.
         const panel = document.createElement("section");
         panel.id = "dvi-combat-loot";
         panel.className = "dvi-combat-loot";
-        panel.innerHTML =
-          '<div class="dvi-loot-items"></div><button type="button" class="dvi-loot-more"></button><small></small>';
+        panel.innerHTML = '<div class="dvi-loot-items"></div><small></small>';
         view.panel = panel;
         view.grid = panel.firstElementChild;
-        view.more = panel.children[1];
         view.note = panel.lastElementChild;
         view.grid.style.setProperty(
           "--dvi-home-item-atlas",
           'url("' + HOME_MARKET_ART.source + '")',
         );
         view.grid.style.setProperty("--dvi-loot-atlas", 'url("' + COMBAT_LOOT_ART.source + '")');
-        view.more.onclick = () => {
-          view.all = true;
-          drawCombatLoot(view);
-          button.focus();
-        };
         const onKey = (e) => {
           if (e.key === "Escape") {
             e.stopPropagation();
@@ -9944,9 +9936,7 @@ SOFTWARE.
     view.panel = null;
     view.grid = null;
     view.note = null;
-    view.more = null;
     view.rows.clear();
-    view.all = false;
     view.button.setAttribute("aria-expanded", "false");
   }
   function drawCombatLoot(view) {
@@ -9959,13 +9949,12 @@ SOFTWARE.
     const ids = (view.ids = [
       ...new Set([...view.ids.filter((id) => current.has(id)), ...current]),
     ]);
-    const shown = ids.slice(0, view.all ? ids.length : 4);
     for (const [id, row] of view.rows)
-      if (!shown.includes(id)) {
+      if (!current.has(id)) {
         row.remove();
         view.rows.delete(id);
       }
-    for (const id of shown) {
+    for (const id of ids) {
       let row = view.rows.get(id);
       if (!row) {
         const base = model.base(id),
@@ -9995,9 +9984,6 @@ SOFTWARE.
       }
       setNativeText(row.lastChild, "×" + run.outputs[id].toLocaleString(i18n.language));
     }
-    const left = ids.length - 4;
-    if (view.more.hidden !== (view.all || left <= 0)) view.more.hidden = view.all || left <= 0;
-    if (!view.more.hidden) setNativeText(view.more, t("再看 {n} 种", { n: left }));
     const notes = [];
     if (!ids.length) notes.push(t("尚无已确认的物品掉落"));
     const other = Object.entries(run.other || {});
@@ -13102,8 +13088,7 @@ html.dvi-insights
   line-height: 1.5;
 }
 /* The income group follows the selected reference: aligned values and explicit status. */
-.dvi-loot-toggle,
-.dvi-loot-more {
+.dvi-loot-toggle {
   color: var(--ink);
   background: var(--panel-raised);
   border: 1px solid var(--edge);
