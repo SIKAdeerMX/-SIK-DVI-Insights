@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.190
+// @version      0.4.191
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -11,8 +11,9 @@
 // @match        https://deepveinidle.com/*
 // @match        https://www.deepveinidle.com/*
 // @run-at       document-start
-// @grant        none
+// @grant        unsafeWindow
 // @sandbox      raw
+// @inject-into  page
 // @noframes
 // ==/UserScript==
 /*
@@ -4873,6 +4874,15 @@ SOFTWARE.
         },
       };
     }
+    function readSession(page) {
+      try {
+        const session = typeof unsafeWindow !== "undefined" && unsafeWindow?.deepvein?.session;
+        if (session) return session;
+      } catch {
+        /* Some managers restrict access to the page window. */
+      }
+      return page.deepvein?.session;
+    }
     // Read exposed session objects; attach only to the existing connection.
     function install(page, store) {
       let active = true,
@@ -4883,10 +4893,10 @@ SOFTWARE.
         identity = null,
         seenText = null;
       const parse = page.JSON.parse;
-      store.useLivePlayer(() => page.deepvein?.session?.state);
+      store.useLivePlayer(() => readSession(page)?.state);
       function scan() {
         if (!active) return;
-        const next = page.deepvein?.session,
+        const next = readSession(page),
           target = next?.connection?.socket;
         if (next !== session || target !== socket) {
           if (socket && listener) socket.removeEventListener("message", listener);
@@ -4904,7 +4914,7 @@ SOFTWARE.
                 if (
                   !active ||
                   ticket !== generation ||
-                  session !== page.deepvein?.session ||
+                  session !== readSession(page) ||
                   socket !== session?.connection?.socket
                 )
                   return;
@@ -4948,7 +4958,7 @@ SOFTWARE.
         if (socket && listener) socket.removeEventListener("message", listener);
       };
     }
-    return { createStore, install, historicalPrice };
+    return { createStore, install, historicalPrice, readSession };
   });
 
   // ---- src/combat.js ----
@@ -6788,6 +6798,11 @@ SOFTWARE.
   })(typeof globalThis !== "undefined" ? globalThis : this, function () {
     "use strict";
     const en = {
+      "尚未读取角色：脚本看不到游戏会话":
+        "Character unavailable: the script cannot see the game session.",
+      "尚未读取角色：游戏会话正在等待角色":
+        "Character unavailable: the game session is waiting for a character.",
+      "尚未读取角色：角色资料尚未就绪": "Character unavailable: character data is not ready.",
       "按当前速度及配比连续工作估算，材料不足按补齐计算。":
         "Assumes continuous work at the current rate and mix, with materials replenished as needed.",
       "公开 {days} 日均价（估价）": "Public {days}-day trade average (estimate)",
@@ -8183,7 +8198,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.190";
+  const PLUGIN_VERSION = "0.4.191";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -19873,7 +19888,12 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
   /* User-initiated local snapshot export for offline simulation. */
   function calculationSnapshot() {
     const p = store.state.player;
-    if (!p) throw Error(t("尚未读取角色"));
+    if (!p) {
+      const session = globalThis.DVIPlannerObserver.readSession(window);
+      if (!session) throw Error(t("尚未读取角色：脚本看不到游戏会话"));
+      if (!session.state) throw Error(t("尚未读取角色：游戏会话正在等待角色"));
+      throw Error(t("尚未读取角色：角色资料尚未就绪"));
+    }
     const asset = [...document.querySelectorAll("script[src]")]
       .map((s) => s.getAttribute("src").split("?")[0].split("/").pop())
       .find((s) => /^index-.+\.js$/.test(s));
