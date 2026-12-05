@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.189
+// @version      0.4.190
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -40,10 +40,19 @@ SOFTWARE.
 
 */
 
-(function () {
+(function installInsights() {
   "use strict";
   const installKey = Symbol.for("SIKAer.DVIInsights");
   if (window[installKey]) return;
+  if (!document.documentElement) {
+    const observer = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      observer.disconnect();
+      installInsights();
+    });
+    observer.observe(document, { childList: true });
+    return;
+  }
   window[installKey] = true;
 
   // ---- Local forecast worker ----
@@ -8174,7 +8183,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.189";
+  const PLUGIN_VERSION = "0.4.190";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
