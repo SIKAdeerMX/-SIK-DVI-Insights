@@ -1,10 +1,12 @@
-# [SIK] DVI Insights 0.4.191
+# [SIK] DVI Insights 0.4.192
 
-[中文安装包 / Download 0.4.191](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.191.user.js)
+[中文安装包 / Download 0.4.192](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.192.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.192 适配 1.0.7120。炼金升级按游戏的选料顺序和库存上限计算，生活技能升级计入套装、午餐、速度溢出经验和制作工具省料。
 
 0.4.191 可通过脚本管理器提供的页面窗口读取当前角色，供战斗收入、工作估算和快照导出使用。
 
@@ -195,6 +197,8 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.192 supports game build 1.0.7120. Alchemy level plans follow the game's material order and stock limits. Skilling plans account for outfit and lunch bonuses, XP from excess speed, and crafting tool refunds.
 
 0.4.191 reads the current character through the page window supplied by the userscript manager for combat income, work forecasts and snapshot export.
 
