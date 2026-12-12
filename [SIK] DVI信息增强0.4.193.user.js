@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.192
+// @version      0.4.193
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -2076,11 +2076,11 @@ SOFTWARE.
             sell = mode !== "buy",
             vendor = sell ? vendorPrice(id, books, pricing) : pricing.vendorBuys?.[id],
             factor = sell ? 1 - (taxBp ?? 0) / 10000 : 1;
-          const quote =
-            mode === "buy" ? b.ask : mode === "sell" ? b.bid : mode === "list" ? b.ask : null;
           const side = mode === "sell" ? "bid" : "ask",
             quoteAt = b[side + "At"] ?? b.at,
             depthAt = b[side + "DepthAt"] ?? b.depthAt;
+          const expired = b[side + "Public"] && !(quoteAt <= now && now - quoteAt <= 900000);
+          const quote = expired || mode === "vendor" ? null : b[side];
           if (mode !== "vendor" && quote > 0 && now - (quoteAt || 0) > 300000) stale.push(id);
           const levels = mode === "buy" ? b.asks : mode === "sell" ? b.bids : null;
           let left = qty;
@@ -4867,6 +4867,13 @@ SOFTWARE.
           state.packTaxRampMs = null;
           state.marketAway = [];
           state.settlements = [];
+          state.lastDropTick = null;
+          state.settlementFloorTick = null;
+          state.marketAwayTick = null;
+          state.combatHp = null;
+          state.guild = null;
+          state.guildRevision++;
+          observedPartyOverAt = null;
           sessionStamp = null;
           nativeGuild = undefined;
           combatEvent({ kind: "reset", tick: session?.state?.lastTick });
@@ -4937,7 +4944,7 @@ SOFTWARE.
       return page.deepvein?.session;
     }
     // Read exposed session objects; attach only to the existing connection.
-    function install(page, store) {
+    function install(page, store, onIdentityChange) {
       let active = true,
         session = null,
         socket = null,
@@ -4952,6 +4959,7 @@ SOFTWARE.
         const next = readSession(page),
           target = next?.connection?.socket;
         if (next !== session || target !== socket) {
+          if (identity !== null) onIdentityChange?.();
           if (socket && listener) socket.removeEventListener("message", listener);
           session = next;
           socket = target;
@@ -4977,7 +4985,11 @@ SOFTWARE.
                     store.receive(frame);
                   if (frame.m.some((m) => m?.t === "welcome")) {
                     const live = session?.state;
-                    if (live) identity = String(live.id) + ":" + String(live.name || "");
+                    if (live) {
+                      const key = String(live.id) + ":" + String(live.name || "");
+                      if (key !== identity) onIdentityChange?.();
+                      identity = key;
+                    }
                   }
                 } catch {}
               });
@@ -4986,10 +4998,19 @@ SOFTWARE.
           }
         }
         const live = next?.state;
-        if (!live?.skills || !Number.isSafeInteger(live.lastTick)) return;
+        if (!live?.skills || !Number.isSafeInteger(live.lastTick)) {
+          if (identity !== null) {
+            identity = null;
+            seenText = null;
+            onIdentityChange?.();
+          }
+          return;
+        }
         const key = String(live.id) + ":" + String(live.name || "");
         if (key !== identity) {
+          onIdentityChange?.();
           identity = key;
+          seenText = null;
           store.bootstrap(next);
         } else store.refreshSession(next);
         try {
@@ -5937,7 +5958,7 @@ SOFTWARE.
           attempts,
         };
         if (!history || raw.order) return raw;
-        const retained = history.observe("actual:" + key, p.id, raw);
+        const retained = history.observe("actual:" + key, p.id, { ...raw, end: p.lastTick });
         return {
           ...raw,
           ...retained,
@@ -6514,7 +6535,57 @@ SOFTWARE.
       for (const [id, n] of Object.entries(values || {}))
         if (Number.isFinite(n) && n >= 0) out[id] = (out[id] || 0) + n * scale;
     };
+    const span = (r) =>
+      Number.isSafeInteger(r.start) &&
+      r.start >= 0 &&
+      Number.isSafeInteger(r.end) &&
+      r.end >= r.start
+        ? { start: r.start, end: r.end }
+        : {};
+    // One row represents a cumulative sample, not an increment to add again.
+    // Preserve distinct runs and prefer a whole measured sample when two tabs
+    // cover the same ticks. Never prorate loot across an overlapping interval.
+    function reconcile(local, saved, at = Date.now()) {
+      if (saved?.clockRevision !== 2) return local;
+      const remote = create({ saved, now: () => at }).snapshot();
+      const groups = new Map();
+      let nextRun = Math.max(
+        0,
+        ...remote.rows.map((row) => row.run),
+        ...local.rows.map((row) => row.run),
+      );
+      for (const row of [...remote.rows, ...local.rows]) {
+        const key = JSON.stringify([row.account, row.key, Math.floor(row.at / 60000)]);
+        let list = groups.get(key);
+        if (!list) {
+          list = [];
+          groups.set(key, list);
+        }
+        const match = list.findIndex((r) =>
+          r.start != null && row.start != null
+            ? (r.start === row.start && (r.run === row.run || r.end === row.end)) ||
+              Math.max(r.start, row.start) < Math.min(r.end, row.end)
+            : r.run === row.run,
+        );
+        if (match < 0) {
+          // Two tabs can allocate the same run number independently.
+          list.push(list.some((r) => r.run === row.run) ? { ...row, run: ++nextRun } : row);
+          continue;
+        }
+        const old = list[match];
+        if (row.seconds > old.seconds || (row.seconds === old.seconds && row.at >= old.at))
+          list[match] = row.run === old.run ? row : { ...row, run: old.run };
+      }
+      return {
+        clockRevision: 2,
+        rows: [...groups.values()]
+          .flat()
+          .sort((a, b) => a.at - b.at)
+          .slice(-1440),
+      };
+    }
     function create({ saved, now = Date.now } = {}) {
+      let revision = 0;
       let rows = Array.isArray(saved?.rows)
         ? saved.rows
             .filter(
@@ -6531,6 +6602,7 @@ SOFTWARE.
             )
             .slice(-1440)
             .map((r) => ({
+              ...span(r),
               key: r.key,
               account: r.account,
               at: r.at,
@@ -6678,6 +6750,11 @@ SOFTWARE.
           jobId: value.jobId ?? null,
           zone: value.zone ?? null,
         };
+        if (Number.isSafeInteger(value.end)) {
+          row.start ??= value.end - Math.round(value.seconds / 0.6);
+          row.end = value.end;
+        }
+        revision++;
         merge(row, { ...value, at });
         if (!old) {
           rows.push(row);
@@ -6705,6 +6782,9 @@ SOFTWARE.
       return {
         record,
         total,
+        get revision() {
+          return revision;
+        },
         observe(key, account, value) {
           const old = baselines.get(key),
             delta = {
@@ -6747,7 +6827,7 @@ SOFTWARE.
         },
       };
     }
-    return { create, AGE };
+    return { create, AGE, reconcile };
   });
 
   // ---- src/guild-donate.js ----
@@ -7983,7 +8063,16 @@ SOFTWARE.
       const valid = snapshot(value, now),
         at = valid ? Date.parse(valid.generatedAt) : 0,
         out = { ...books };
-      let changed = false;
+      let changed = false,
+        expires = Infinity,
+        retry = Infinity;
+      const ownQty = new Map();
+      if (valid)
+        for (const o of orders || []) {
+          if (!o || !Number.isSafeInteger(o.itemId) || !(o.qtyRemaining > 0)) continue;
+          const key = o.itemId + ":" + o.side + ":" + o.price;
+          ownQty.set(key, (ownQty.get(key) || 0) + o.qtyRemaining);
+        }
       for (const id of new Set([...Object.keys(books), ...Object.keys(valid?.items || {})])) {
         const old = books[id] || {},
           q = valid?.items[id],
@@ -8009,7 +8098,13 @@ SOFTWARE.
             book[side + "At"] = 0;
             dirty = true;
           }
-          if (!q || !Object.hasOwn(q, price) || at <= stamp) continue;
+          if (
+            !q ||
+            !Object.hasOwn(q, price) ||
+            at < stamp ||
+            (at === stamp && !old[side + "Public"])
+          )
+            continue;
           // A newly generated snapshot is still only a delayed top quote. Keep
           // recently received native prices/depth (including explicit no stock).
           if (
@@ -8018,12 +8113,19 @@ SOFTWARE.
             stamp > 0 &&
             stamp <= now &&
             now - stamp <= INTERVAL
+          ) {
+            retry = Math.min(retry, stamp + INTERVAL + 1);
+            continue;
+          }
+          const own = ownQty.get(id + ":" + orderSide + ":" + q[price]) || 0;
+          const count = Math.max(0, q[qty] - own);
+          if (
+            old[side + "Public"] &&
+            quoteStamp === at &&
+            old[side + "Qty"] === count &&
+            old[side] === (count ? q[price] : null)
           )
             continue;
-          const own = orders
-            .filter((o) => o.itemId === +id && o.side === orderSide && o.price === q[price])
-            .reduce((n, o) => n + (o.qtyRemaining || 0), 0);
-          const count = Math.max(0, q[qty] - own);
           book[side] = count ? q[price] : null;
           book[side + "Qty"] = count;
           book[side + "At"] = at;
@@ -8060,34 +8162,55 @@ SOFTWARE.
             dirty = true;
           }
         }
+        for (const side of ["bid", "ask"])
+          if (book[side + "Public"]) expires = Math.min(expires, book[side + "At"] + MAX_AGE + 1);
+        if (book.publicPurchaseHistory)
+          expires = Math.min(expires, book.publicPurchaseHistory.expiresAt + 1);
         if (dirty) {
           book.at = Math.max(book.bidAt || 0, book.askAt || 0);
           out[id] = book;
           changed = true;
         }
       }
-      return { books: out, changed };
+      return { books: out, changed, expires, retry };
     }
     function create({ now = Date.now, storage, fetchSnapshot, onSnapshot }) {
       let busy = false,
-        last = -Infinity;
-      function read() {
+        last = -Infinity,
+        previousText,
+        previousData = null;
+      function read(time) {
         try {
-          return JSON.parse(storage?.getItem(KEY) || "null");
+          const text = storage?.getItem(KEY);
+          if (text !== previousText || previousData?.futureAt <= time) {
+            const entry = JSON.parse(text || "null");
+            const at = Date.parse(entry?.data?.generatedAt);
+            previousData = {
+              checkedAt: entry?.checkedAt,
+              data: snapshot(entry?.data, time),
+              futureAt: at > time ? at : Infinity,
+            };
+            previousText = text;
+          }
+          return previousData;
         } catch {
           return null;
         }
       }
       function write(value) {
         try {
-          storage?.setItem(KEY, JSON.stringify(value));
+          const text = JSON.stringify(value);
+          storage?.setItem(KEY, text);
+          previousText = text;
+          previousData = value;
         } catch {}
       }
       return {
         async check() {
           const time = now(),
-            cached = read(),
-            valid = snapshot(cached?.data, time);
+            cached = read(time),
+            stamp = Date.parse(cached?.data?.generatedAt);
+          const valid = stamp <= time && time - stamp <= MAX_AGE ? cached.data : null;
           if (valid) onSnapshot(valid);
           if (
             busy ||
@@ -8275,7 +8398,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.192";
+  const PLUGIN_VERSION = "0.4.193";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -9383,7 +9506,7 @@ SOFTWARE.
   );
   historicalCache = null;
   purchaseCache = null;
-  function loadObservationHistory(storage) {
+  function loadObservationHistory(storage, remember) {
     try {
       const raw = storage.getItem("dvi-insights.observations.v1"),
         saved = JSON.parse(raw || "null");
@@ -9397,24 +9520,64 @@ SOFTWARE.
         if (!storage.getItem(backup)) storage.setItem(backup, raw);
         return null;
       }
+      if (saved?.clockRevision === 2) remember?.(raw);
       return saved;
     } catch {
       return null;
     }
   }
-  let observationSaved = loadObservationHistory(localStorage);
+  let observationLocalText = null;
+  let observationSaved = loadObservationHistory(localStorage, (raw) => {
+    observationLocalText = raw;
+  });
   const observationHistory = globalThis.DVIObservations.create({ saved: observationSaved });
   observationSaved = null;
-  let observationSavedAt = 0;
-  function saveObservations(force = false) {
-    if (!force && Date.now() - observationSavedAt < 30000) return;
-    observationSavedAt = Date.now();
+  const observationKey = "dvi-insights.observations.v1";
+  let observationSavedAt = 0,
+    observationWritten = 0,
+    observationPending = false;
+  function commitObservations() {
     try {
-      localStorage.setItem(
-        "dvi-insights.observations.v1",
-        JSON.stringify(observationHistory.snapshot()),
-      );
-    } catch {}
+      if (observationWritten === observationHistory.revision) return;
+      const current = observationHistory.snapshot(),
+        raw = localStorage.getItem(observationKey);
+      const next =
+        raw && raw !== observationLocalText
+          ? globalThis.DVIObservations.reconcile(current, JSON.parse(raw))
+          : current;
+      const text = JSON.stringify(next);
+      if (text !== raw) localStorage.setItem(observationKey, text);
+      observationLocalText = next === current ? text : null;
+      observationWritten = observationHistory.revision;
+    } catch {
+      /* A full or unavailable store must not interrupt the active ledger. */
+    }
+  }
+  function saveObservations(force = false) {
+    if (
+      observationWritten === observationHistory.revision ||
+      (!force && Date.now() - observationSavedAt < 30000)
+    )
+      return;
+    observationSavedAt = Date.now();
+    // Lifecycle flushes cannot wait for a promise before the page is suspended.
+    if (force || !navigator.locks?.request) {
+      commitObservations();
+      return;
+    }
+    if (observationPending) return;
+    observationPending = true;
+    try {
+      navigator.locks
+        .request(observationKey, commitObservations)
+        .catch(commitObservations)
+        .finally(() => {
+          observationPending = false;
+        });
+    } catch {
+      observationPending = false;
+      commitObservations();
+    }
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) saveObservations(true);
@@ -9444,7 +9607,50 @@ SOFTWARE.
       saveHistory();
     }
   });
-  const restoreParser = globalThis.DVIPlannerObserver.install(window, store);
+  let clearExportPreview = null;
+  const restoreParser = globalThis.DVIPlannerObserver.install(window, store, () =>
+    clearExportPreview?.(),
+  );
+  // WebKit may not have read a blob URL yet when the constructor returns.
+  // Own only this local worker, and release its URL on the first reply or shutdown.
+  function createForecastWorker(source) {
+    const url = URL.createObjectURL(new Blob([source], { type: "application/javascript" }));
+    let worker,
+      released = false;
+    function release() {
+      if (!released) {
+        released = true;
+        URL.revokeObjectURL(url);
+      }
+    }
+    const handle = {
+      postMessage(message) {
+        worker.postMessage(message);
+      },
+      terminate() {
+        release();
+        if (!worker) return;
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        worker.terminate();
+        worker = null;
+      },
+    };
+    try {
+      worker = new Worker(url);
+      worker.onmessage = (event) => {
+        release();
+        if (worker) handle.onmessage?.(event);
+      };
+      worker.onerror = worker.onmessageerror = (event) => {
+        release();
+        if (worker) handle.onerror?.(event);
+      };
+      return handle;
+    } catch (error) {
+      handle.terminate();
+      throw error;
+    }
+  }
   const LABELS = {
     mining: "采矿",
     fishing: "钓鱼",
@@ -10484,14 +10690,7 @@ SOFTWARE.
       scheduleNative();
     };
     try {
-      const url = URL.createObjectURL(
-        new Blob([WORKER_SOURCE], { type: "application/javascript" }),
-      );
-      try {
-        currentWorkWorker = new Worker(url);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      currentWorkWorker = createForecastWorker(WORKER_SOURCE);
       currentWorkWorker.onmessage = (e) => finish(e.data);
       currentWorkWorker.onerror = () => finish({ error: "预测进程不可用" });
       currentWorkTimeout = setTimeout(() => finish({ error: "预测耗时过长" }), 15000);
@@ -14668,18 +14867,6 @@ html.dvi-insights .market-window .dvi-market-sort:focus-visible {
   display: none !important;
 }
 .dvi-insights .market-window .dvi-market-value {
-  font-family: var(--dvi-market-value-font-family) !important;
-  font-size: var(--dvi-market-value-font-size) !important;
-  font-style: var(--dvi-market-value-font-style) !important;
-  font-weight: var(--dvi-market-value-font-weight) !important;
-  font-stretch: var(--dvi-market-value-font-stretch) !important;
-  line-height: var(--dvi-market-value-line-height) !important;
-  letter-spacing: var(--dvi-market-value-letter-spacing) !important;
-  font-variant-numeric: var(--dvi-market-value-font-variant-numeric) !important;
-  color: var(--dvi-market-value-color) !important;
-  text-shadow: var(--dvi-market-value-text-shadow) !important;
-  -webkit-text-stroke-width: var(--dvi-market-value--webkit-text-stroke-width) !important;
-  -webkit-text-stroke-color: var(--dvi-market-value--webkit-text-stroke-color) !important;
   position: absolute;
   top: 2px !important;
   left: 2px !important;
@@ -18106,14 +18293,7 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
       try {
         clearTimeout(insightIdleTimer);
         if (!insightWorker) {
-          const url = URL.createObjectURL(
-            new Blob([INSIGHT_WORKER_SOURCE], { type: "application/javascript" }),
-          );
-          try {
-            insightWorker = new Worker(url);
-          } finally {
-            URL.revokeObjectURL(url);
-          }
+          insightWorker = createForecastWorker(INSIGHT_WORKER_SOURCE);
           insightWorker.onmessage = (e) => {
             const task = insightPending.get(e.data.id);
             if (!task) return;
@@ -19203,6 +19383,56 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
     }
     if (resolvedStyle) bankValueTypography.set(label, resolvedStyle);
   }
+  // Reordering is atomic. Large grids paint prices near the current scroll
+  // position first, then mount the remaining labels in bounded batches.
+  function stopValueLabels(view) {
+    if (view.paintFrame != null) cancelAnimationFrame(view.paintFrame);
+    view.paintFrame = null;
+  }
+  function labelStart(list) {
+    if (list.children.length <= 128) return 0;
+    for (let parent = list; parent && parent !== document.body; parent = parent.parentElement) {
+      if (parent.scrollTop > 0 && parent.scrollHeight > 0)
+        return Math.max(
+          0,
+          Math.floor((list.children.length * parent.scrollTop) / parent.scrollHeight) - 12,
+        );
+    }
+    return 0;
+  }
+  function paintValueLabels(list, view, rows, start, paint) {
+    stopValueLabels(view);
+    if (rows.length <= 128 || typeof requestAnimationFrame !== "function") {
+      for (const row of rows) paint(row);
+      return;
+    }
+    const count = list.children.length;
+    const priority = (row) => (Number(row.order) - start + count) % count;
+    rows.sort((a, b) => priority(a) - priority(b));
+    let at = 0;
+    function batch() {
+      view.paintFrame = null;
+      if (
+        !view.sorted ||
+        !list.isConnected ||
+        list.closest("[hidden]") ||
+        view.account !== store.state.player?.id
+      )
+        return;
+      const end = Math.min(at + 64, rows.length);
+      for (; at < end; at++) {
+        const row = rows[at];
+        if (row.slot.parentElement === list && row.slot.dataset.item === String(row.id)) paint(row);
+      }
+      if (at < rows.length) view.paintFrame = requestAnimationFrame(batch);
+    }
+    // Keep the order update and the first large label batch in separate paints.
+    if (count >= 600)
+      view.paintFrame = requestAnimationFrame(() => {
+        view.paintFrame = requestAnimationFrame(batch);
+      });
+    else batch();
+  }
   // Resolve the current grid at click time: native redraws may replace it.
   function resetInsightValueSorting(only = null) {
     for (const [selector, views, button, label, css] of [
@@ -19226,6 +19456,7 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
           continue;
         }
         if (view) {
+          stopValueLabels(view);
           view.sorted = false;
           view.signature = null;
           view.slots = null;
@@ -19338,6 +19569,7 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
         view.button.setAttribute("aria-pressed", pressed);
       const wasSorted = grid.classList.contains("dvi-bank-sorted");
       if (!view.sorted) {
+        stopValueLabels(view);
         if (wasSorted) {
           grid.classList.remove("dvi-bank-sorted");
           view.slots = null;
@@ -19398,6 +19630,7 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
         )
       )
         continue;
+      const start = wasSorted && view.labels?.size >= slots.length ? 0 : labelStart(grid);
       view.signature = signature;
       view.slots = slots;
 
@@ -19453,27 +19686,38 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
       const readValue = inventoryValueReader(store.state, now),
         labels = new Map(),
         labelTitle = t("整堆估值");
+      const missing = [];
       for (const entry of entries) {
-        const { slot, id, item } = entry,
-          qty = p.bank?.[id];
-        const currentLabel = slot.querySelector(".dvi-bank-value");
+        const { slot, id, item } = entry;
         if (!item) {
           entry.value = null;
-          currentLabel?.remove();
-          slot.classList.remove("dvi-bank-valued");
+          if (slot.classList.contains("dvi-bank-valued")) {
+            slot.querySelector(".dvi-bank-value")?.remove();
+            slot.classList.remove("dvi-bank-valued");
+          }
           continue;
         }
-        entry.value = readValue(id, qty);
-        if (!slot.classList.contains("dvi-bank-valued")) slot.classList.add("dvi-bank-valued");
-        let label = view.labels?.get(id);
-        if (currentLabel && currentLabel !== label) currentLabel.remove();
-        if (!label) {
-          label = document.createElement("b");
-          label.className = "dvi-bank-value";
-          label.dataset.noI18n = "";
+        entry.value = readValue(id, p.bank?.[id]);
+        const label = view.labels?.get(id);
+        if (label) labels.set(id, label);
+        if (label) paint(entry);
+        else missing.push(entry);
+      }
+      function paint(entry) {
+        const { slot, id } = entry;
+        let label = labels.get(id);
+        if (label?.parentElement !== slot) {
+          if (slot.classList.contains("dvi-bank-valued"))
+            slot.querySelector(".dvi-bank-value")?.remove();
+          else slot.classList.add("dvi-bank-valued");
+          if (!label) {
+            label = document.createElement("b");
+            label.className = "dvi-bank-value";
+            label.dataset.noI18n = "";
+            labels.set(id, label);
+          }
+          slot.append(label);
         }
-        if (label.parentElement !== slot) slot.append(label);
-        labels.set(id, label);
         updateInventoryLabel(label, entry.value);
         if (label.title !== labelTitle) label.title = labelTitle;
         syncValueTypography(slot, label, typography.get(entry.appearance));
@@ -19492,11 +19736,14 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
       const ranks = view.ranks;
       for (const entry of entries) {
         const rank = String(ranks.get(entry.index));
+        entry.order = rank;
         if (entry.slot.style.order !== rank) entry.slot.style.order = rank;
       }
+      paintValueLabels(grid, view, missing, start, paint);
     }
   }
   function releaseHiddenInventoryList(list, view) {
+    stopValueLabels(view);
     // A native redraw can detach the entire old grid after the window closes.
     // Preserve sorting preferences and live rows, discard only obsolete nodes.
     if (view.slots?.length && view.slots.every((slot) => slot.parentElement !== list)) {
@@ -19512,6 +19759,7 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
     }
   }
   function clearMarketValueSorting(list, view) {
+    stopValueLabels(view);
     if (!view.entries) return;
     for (const entry of view.entries) {
       if (entry.slot.style.order !== entry.originalOrder)
@@ -19575,27 +19823,31 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
       root.getAttribute("data-theme"),
       i18n.language,
     ].join("|");
-    if (view.typography !== typography) {
+    const retype = view.typography !== typography;
+    if (retype) {
       view.typography = typography;
       const resolved = getComputedStyle(nativeValueQuantity());
-      // Snapshot native count typography once and share it through the list.
-      const values = marketValueFontProperties.map((property) =>
-        resolved.getPropertyValue(property),
+      // Keep these values on price labels only. Inherited custom properties
+      // on the list invalidate styles on every native icon and descendant.
+      const values = new Map(
+        marketValueFontProperties.map((property) => [
+          property,
+          resolved.getPropertyValue(property),
+        ]),
       );
-      marketValueFontProperties.forEach((property, index) =>
-        list.style.setProperty("--dvi-market-value-" + property, values[index]),
-      );
+      view.valueStyle = { getPropertyValue: (property) => values.get(property) };
     }
     const children = list.children,
       previous = view.entries;
     if (
+      !retype &&
       estimates === previousEstimates &&
       previous?.length === children.length &&
       previous.every(
         ({ slot, id, item, label }, index) =>
           slot === children[index] &&
           slot.dataset.item === id &&
-          (!item || label.parentElement === slot),
+          (!item || label?.parentElement === slot),
       )
     )
       return;
@@ -19647,6 +19899,9 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
         originalOrder: old?.originalOrder ?? slot.style.order,
       };
     });
+    const start =
+      previous?.length === entries.length && view.paintFrame == null ? 0 : labelStart(list);
+    const missing = [];
     const ranks = rerank ? inventory.ranks(entries) : null;
     for (const entry of entries) {
       const { slot, item, old, value } = entry;
@@ -19661,22 +19916,30 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
         }
         continue;
       }
-      let label = old?.label;
-      if (label?.parentElement !== slot) {
-        slot.classList.add("dvi-market-valued");
-        label = detached.get(entry.id);
-        detached.delete(entry.id);
-        if (!label) {
-          label = document.createElement("b");
-          label.className = "dvi-market-value";
-          label.dataset.noI18n = "";
-        }
-        slot.append(label);
-      }
-      updateInventoryLabel(label, value);
-      entry.label = label;
+      if (old?.label?.parentElement === slot) {
+        entry.label = old.label;
+        updateInventoryLabel(entry.label, value);
+        if (retype) syncValueTypography(slot, entry.label, view.valueStyle);
+      } else if (detached.has(entry.id)) paint(entry);
+      else missing.push(entry);
     }
     view.entries = entries;
+    paintValueLabels(list, view, missing, start, paint);
+    function paint(entry) {
+      const slot = entry.slot;
+      slot.classList.add("dvi-market-valued");
+      let label = detached.get(entry.id);
+      detached.delete(entry.id);
+      if (!label) {
+        label = document.createElement("b");
+        label.className = "dvi-market-value";
+        label.dataset.noI18n = "";
+      }
+      updateInventoryLabel(label, entry.value);
+      syncValueTypography(slot, label, view.valueStyle);
+      slot.append(label);
+      entry.label = label;
+    }
   }
   function syncMarketInventory() {
     if (typeof insightFeatureEnabled === "function" && !insightFeatureEnabled("marketInventory"))
@@ -19927,15 +20190,28 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
   // ---- src/public-market-ui.js ----
   /* Documented planner endpoint, separate from the game's private market actions. */
   const publicMarket = globalThis.DVIPublicMarket;
+  let publicExpiry = Infinity,
+    publicRetry = Infinity,
+    appliedQuotes = null;
   const publicPrices = publicMarket.create({
     storage: localStorage,
     onSnapshot: (data) => {
       if (typeof insightFeatureEnabled === "function" && !insightFeatureEnabled("publicPrices"))
         return;
+      if (store.state.player?.ironman) return;
       const previous = store.state.publicQuoteSnapshot;
+      const signature = JSON.stringify([
+        store.state.sessionRevision,
+        data.generatedAt,
+        (store.state.orders || []).map((o) => [o?.itemId, o?.side, o?.price, o?.qtyRemaining]),
+      ]);
+      if (appliedQuotes === signature && Date.now() < publicRetry) return;
       const changed = !previous || Date.parse(data.generatedAt) > Date.parse(previous.generatedAt);
       if (changed) store.state.publicQuoteSnapshot = data;
       const result = publicMarket.merge(store.state.books, data, Date.now(), store.state.orders);
+      publicExpiry = result.expires;
+      publicRetry = result.retry;
+      appliedQuotes = signature;
       if (result.changed || changed) store.refreshBooks(result.books);
     },
     fetchSnapshot: async () => {
@@ -19960,6 +20236,18 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
   let publicPriceController = null;
   let publicPriceDemo = false;
 
+  // Expiry is local housekeeping and must still run when polling is disabled.
+  function refreshPublicMarket() {
+    const now = Date.now();
+    if (now >= publicExpiry) {
+      const result = publicMarket.merge(store.state.books, null, now);
+      publicExpiry = result.expires;
+      if (result.changed) store.refreshBooks(result.books);
+    }
+    if (now - Date.parse(store.state.publicQuoteSnapshot?.generatedAt) > publicMarket.MAX_AGE)
+      store.state.publicQuoteSnapshot = null;
+    checkPublicPrices();
+  }
   function checkPublicPrices() {
     if (typeof insightFeatureEnabled === "function" && !insightFeatureEnabled("publicPrices"))
       return;
@@ -19971,20 +20259,18 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
       navigator.onLine === false
     )
       return;
-    const result = publicMarket.merge(store.state.books, null, Date.now());
-    if (result.changed) store.refreshBooks(result.books);
     publicPrices.check();
   }
-  const publicPriceInterval = setInterval(checkPublicPrices, 60000);
+  const publicPriceInterval = setInterval(refreshPublicMarket, 60000);
   let publicPriceSession = -1;
   store.subscribe(() => {
     if (store.state.player && store.state.sessionRevision !== publicPriceSession) {
       publicPriceSession = store.state.sessionRevision;
-      checkPublicPrices();
+      refreshPublicMarket();
     }
   });
-  document.addEventListener("visibilitychange", checkPublicPrices);
-  window.addEventListener("online", checkPublicPrices);
+  document.addEventListener("visibilitychange", refreshPublicMarket);
+  window.addEventListener("online", refreshPublicMarket);
   window.addEventListener("pagehide", (e) => {
     if (!e.persisted) clearInterval(publicPriceInterval);
   });
@@ -19992,13 +20278,16 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
   // ---- src/snapshot-export-ui.js ----
   /* User-initiated local snapshot export for offline simulation. */
   function calculationSnapshot() {
-    const p = store.state.player;
-    if (!p) {
-      const session = globalThis.DVIPlannerObserver.readSession(window);
-      if (!session) throw Error(t("尚未读取角色：脚本看不到游戏会话"));
-      if (!session.state) throw Error(t("尚未读取角色：游戏会话正在等待角色"));
+    const session = globalThis.DVIPlannerObserver.readSession(window);
+    if (!session) throw Error(t("尚未读取角色：脚本看不到游戏会话"));
+    const p = session.state;
+    if (!p) throw Error(t("尚未读取角色：游戏会话正在等待角色"));
+    if (
+      !Number.isSafeInteger(p.id) ||
+      p.id !== store.state.player?.id ||
+      !Number.isSafeInteger(p.lastTick)
+    )
       throw Error(t("尚未读取角色：角色资料尚未就绪"));
-    }
     const asset = [...document.querySelectorAll("script[src]")]
       .map((s) => s.getAttribute("src").split("?")[0].split("/").pop())
       .find((s) => /^index-.+\.js$/.test(s));
@@ -20074,7 +20363,30 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
       text.hidden = true;
       text.value = "";
     };
-    const snapshotText = () => JSON.stringify(calculationSnapshot());
+    let activeURL = null,
+      urlTimer = null,
+      generation = 0;
+    function discard() {
+      generation++;
+      clearText();
+      fallback.hidden = true;
+      if (activeURL) {
+        clearTimeout(urlTimer);
+        URL.revokeObjectURL(activeURL);
+        activeURL = null;
+        for (const a of [link, download]) {
+          a.href = "#";
+          a.removeAttribute("download");
+        }
+      }
+      if (clearExportPreview === discard) clearExportPreview = null;
+    }
+    function snapshotText() {
+      clearExportPreview?.();
+      const json = JSON.stringify(calculationSnapshot());
+      clearExportPreview = discard;
+      return json;
+    }
     const filename = () =>
       "SIK-DVI-world-snapshot-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
     const fail = (event, error) => {
@@ -20086,12 +20398,13 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
       clearText();
       try {
         const url = URL.createObjectURL(new Blob([snapshotText()], { type: "application/json" }));
+        activeURL = url;
+        if (target === download) fallback.hidden = false;
         target.href = url;
         target.download = filename();
         status(stockNote);
-        setTimeout(() => {
-          URL.revokeObjectURL(url);
-          if (target.href === url) target.href = "#";
+        urlTimer = setTimeout(() => {
+          if (activeURL === url) discard();
         }, 60000);
       } catch (error) {
         fail(event, error);
@@ -20112,10 +20425,17 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
         fail(event, error);
         return;
       }
+      fallback.hidden = false;
+      const ticket = generation;
       try {
         await navigator.clipboard.writeText(json);
-        status("已复制 JSON");
+        if (ticket === generation) status("已复制 JSON");
       } catch {
+        if (
+          ticket !== generation ||
+          globalThis.DVIPlannerObserver.readSession(window)?.state?.id !== store.state.player?.id
+        )
+          return;
         text.value = json;
         text.hidden = false;
         text.focus();
@@ -20139,6 +20459,7 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
         fail(event, error);
         return;
       }
+      const ticket = generation;
       const unavailable = "浏览器无法分享 JSON 文件，可下载或复制 JSON。";
       try {
         if (typeof File !== "function" || typeof navigator.share !== "function") {
@@ -20155,7 +20476,8 @@ html.dvi-insights .dvi-native-settings .dvi-update-now:focus-visible{outline:2px
         sharing = true;
         await navigator.share(shareData);
       } catch (error) {
-        showFallback(error.name === "AbortError" ? "已取消导出" : unavailable);
+        if (ticket === generation)
+          showFallback(error.name === "AbortError" ? "已取消导出" : unavailable);
       } finally {
         sharing = false;
       }
@@ -25965,14 +26287,7 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
       clearTimeout(nativeIdleTimer);
       const initialize = !nativeWorker;
       if (!nativeWorker) {
-        const url = URL.createObjectURL(
-          new Blob([WORKER_SOURCE], { type: "application/javascript" }),
-        );
-        try {
-          nativeWorker = new Worker(url);
-        } finally {
-          URL.revokeObjectURL(url);
-        }
+        nativeWorker = createForecastWorker(WORKER_SOURCE);
         nativeWorker.onmessage = (e) => finishNative(e.data);
         nativeWorker.onerror = () => {
           nativeWorker?.terminate();
@@ -25993,6 +26308,8 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
         options: task.options,
       });
     } catch {
+      nativeWorker?.terminate();
+      nativeWorker = null;
       finishNative({ error: "浏览器未允许本地计算 Worker" });
     }
   }
