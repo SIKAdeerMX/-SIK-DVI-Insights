@@ -1,10 +1,14 @@
-# [SIK] DVI Insights 0.4.193
+# [SIK] DVI Insights 0.4.194
 
-[中文安装包 / Download 0.4.193](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.193.user.js)
+[中文安装包 / Download 0.4.194](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.194.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.194 适配正式服 1.0.7418。更新家园点数、炼金和碎片掉率，修正地牢套装的普通战斗预测。制作钥匙时显示日利和经验，增大手机仓库技能筛选按钮。
+
+GitHub 和本地安装包从本版起包含固定更新地址。使用 Stay 导入过旧中文文件的玩家，请用新版覆盖旧脚本一次，并确认只启用一份。管理器的更新检查与游戏内提醒各自独立。
 
 0.4.193 修复部分 WebKit 浏览器的工作、升级和战斗预测。仓库与市场分批显示估值，复用未变化的行情并清理过期报价。多标签页保存时合并观测记录，切换角色时暂停导出旧快照。
 
@@ -199,6 +203,10 @@ By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LIC
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.194 supports game build 1.0.7418. Updated home points, alchemy, fragment yields and dungeon set bonuses in combat forecasts. Key crafting now shows estimated profit and XP. The skill filters in the mobile bank have larger touch targets.
+
+GitHub and local installers now include stable update links. If you imported an earlier file into Stay, replace it once and keep a single active copy. Manager updates work independently of in-game notices.
 
 0.4.193 fixes work, level and combat forecasts in affected WebKit browsers. Large inventories and markets render value labels in batches. Unchanged prices are reused and expired public quotes are discarded. Tabs merge saved observations and snapshot export checks the current character.
 

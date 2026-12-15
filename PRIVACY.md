@@ -8,6 +8,8 @@ The sidebar includes a link to Alice Combat Simulator at `https://dvi-lab.pages.
 
 [SIK] DVI Insights runs locally on `deepveinidle.com` and its `www` host. It reads the exposed current session state and attaches a passive message listener to the connection the game already created, without replacing WebSocket, JSON.parse, send methods, callbacks or native DOM accessors, calculates in local workers, and adds information to existing panels. It reads the officially documented public market snapshot as described below. It does not make other game queries, operate game controls, collect analytics, or upload character data. The userscript requests `unsafeWindow` to read the current session exposed by the game page.
 
+For GitHub and local installs, your userscript manager may check version metadata and download updates from the project's stable files on raw.githubusercontent.com according to its own settings. Greasy Fork installations use that site's update channel. These checks are separate from the in-game reminder.
+
 The optional update reminder reads this script's public version metadata from `update.greasyfork.org` on page startup and then hourly, with a 15-minute retry after failures and a shared one-minute minimum interval across refreshes, tabs and manual checks. The request sends no character data, cookies or referrer; the server receives ordinary connection information such as the IP address. No remote code is executed. The notice opens the existing script's official installation link only when clicked; installation remains under the userscript manager's control. Turn the reminder off in the work-list plugin settings, or dismiss the current version's notice.
 
 The folded damage meter uses enemy HP/kill counters or received boss-hit events; samples stay in memory and do not upload or alter combat. Boss summon identifiers and acknowledgement times are stored in the existing plugin preferences, bounded to 64 recent entries, to suppress repeated animations after reload.
@@ -57,6 +59,8 @@ Feature preferences remain in the existing preferences entry. Forecast and path 
 公会公告、规则、招募文字及编辑草稿只在当前页面内存中用于阅读展示和确认原生保存结果，不写入缓存、不上传。只有原生提供编辑权限时才显示编辑入口，提交仍由用户点击原生保存按钮完成。装饰素材与物品图标内嵌，无额外素材请求。
 
 战斗路线模拟额外读取当前血量、当前地图坐标、食物库存和携带设置，仅用于本地 Worker 计算；不会上传或持久保存移动记录。
+
+从 GitHub 或本地文件安装时，脚本管理器可按自身设置访问 raw.githubusercontent.com 上本项目的固定地址检查版本并下载更新。Greasy Fork 安装使用该站的更新渠道。管理器的检查独立于游戏内提醒。
 
 更新提醒每小时读取 Greasy Fork 的公开版本信息，失败后 15 分钟重试；手动检查每分钟最多一次，不发送角色信息、Cookie 或来源页面；服务器会收到 IP 等通常连接信息。不会运行远程代码，也不会强制安装。可在游戏设置的 [SIK] Insights 页中关闭提醒；点击提示才进入原脚本安装流程。更新缓存只含检查时间、失败标记和版本号；不可持久存储时仅在当前页面内存冷却。
 
