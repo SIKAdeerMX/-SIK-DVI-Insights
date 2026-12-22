@@ -1,12 +1,12 @@
-# [SIK] DVI Insights 0.4.195
+# [SIK] DVI Insights 0.4.196
 
-[中文安装包 / Download 0.4.195](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.195.user.js)
+[中文安装包 / Download 0.4.196](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.196.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
 
-0.4.195 适配正式服 1.0.7673。同步寻钥耳环、钥匙炼制速度和巨像之剑兑换，调整公会动态在首页与聊天中的布局。
+0.4.196 适配正式服 1.0.8119。家园升级和备料排除已锁定的精华与材料。计算快照支持新版分文件加载和炼金计分记录。公会聊天支持长动态换行。
 
 0.4.194 适配正式服 1.0.7418。更新家园点数、炼金和碎片掉率，修正地牢套装的普通战斗预测。制作钥匙时显示日利和经验，增大手机仓库技能筛选按钮。
 
@@ -206,7 +206,7 @@ GitHub 和本地安装包从本版起包含固定更新地址。使用 Stay 导�
 
 ## English description
 
-0.4.195 supports game build 1.0.7673. Updated Keyfinder's earring, key crafting speed, Colossus blade exchange, and the layout of native guild news.
+0.4.196 supports game build 1.0.8119. Home upgrade estimates exclude locked materials and essence. Calculation snapshots track the new client files and alchemy records. Long guild announcements wrap on narrow screens.
 
 0.4.194 supports game build 1.0.7418. Updated home points, alchemy, fragment yields and dungeon set bonuses in combat forecasts. Key crafting now shows estimated profit and XP. The skill filters in the mobile bank have larger touch targets.
 
