@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.197
+// @version      0.4.198
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -4201,8 +4201,9 @@ SOFTWARE.
       }
       let dungeonBaseline = null,
         observedDungeonAt = null,
-        observedPartyOverAt = null;
-      const dungeonEventAccounts = new WeakMap();
+        observedPartyOverAt = null,
+        pendingDungeonSession = null;
+      const dungeonEventRuns = new WeakMap();
       const dungeonCombatSkills = ["melee", "ranged", "magic", "defence", "hitpoints"];
       function sameDungeonResult(end, row) {
         return (
@@ -4240,10 +4241,84 @@ SOFTWARE.
           account: state.player.id,
           at,
           from: end.from,
+          level: end.level,
           ticks: end.ticks,
           cleared: end.cleared,
           xp: end.xp,
         };
+      }
+      function readOfflineDungeon(p, offline) {
+        const row = p.depths?.log?.[0];
+        if (
+          !Number.isSafeInteger(row?.at) ||
+          !Array.isArray(offline?.segments) ||
+          row.at > p.lastTick
+        )
+          return;
+        // Only the last payout of the segment containing this finish is personal
+        // run XP. Both the segment's xp and climbs.xp can cover several runs.
+        for (const segment of offline.segments) {
+          if (
+            segment?.task?.kind !== "depths" ||
+            !Number.isSafeInteger(segment.from) ||
+            !Number.isSafeInteger(segment.ticks)
+          )
+            continue;
+          if (
+            row.at <= segment.from ||
+            row.at > segment.from + segment.ticks ||
+            segment.from + segment.ticks > p.lastTick
+          )
+            continue;
+          const last = segment.climbs?.last;
+          if (last && sameDungeonResult(last, row)) rememberDungeonEnd(last, row.at);
+        }
+      }
+      function personalDungeonGain(p, row, base) {
+        if (
+          !base ||
+          base.id !== p.id ||
+          row.stopped ||
+          base.from !== row.from ||
+          base.party !== Boolean(row.party) ||
+          p.lastTick < row.at
+        )
+          return null;
+        if (base.start == null) {
+          // A background snapshot can omit the party roster. The completed
+          // log must identify us as a fighter and contain our sample tick.
+          const me = Array.isArray(row.party) && row.party.find((m) => m.me);
+          if (
+            !me ||
+            !["front", "back"].includes(me.r) ||
+            base.sampleAt < row.at - row.ticks ||
+            base.sampleAt >= row.at ||
+            !Number.isSafeInteger(base.runs) ||
+            p.depths.log[1]?.at !== base.previousAt
+          )
+            return null;
+        } else if (base.start !== row.at - row.ticks) return null;
+        if (Number.isSafeInteger(base.runs) && p.depths.runs !== base.runs + 1) return null;
+        if (p.lastTick !== row.at) {
+          // Party combat and camp XP are credited to the main player only on
+          // payout. A later scan is safe while continuing that group route if
+          // exactly one new run was inserted since the in-run sample.
+          if (
+            !base.party ||
+            !Number.isSafeInteger(base.runs) ||
+            !p.route?.depths?.group ||
+            p.route.depths.level !== base.routeLevel ||
+            p.depths.log[1]?.at !== base.previousAt ||
+            p.depths.run
+          )
+            return null;
+        }
+        const gains = base.skills.map(([skill, before]) =>
+          Number.isFinite(p.skills[skill]) ? p.skills[skill] - before : NaN,
+        );
+        return gains.every((n) => Number.isFinite(n) && n >= 0)
+          ? gains.reduce((a, b) => a + b, 0)
+          : null;
       }
       function settledPartyXp(p, row, party) {
         const run = party?.run;
@@ -4258,7 +4333,7 @@ SOFTWARE.
         const m = party.members?.find(
           (member) => member.id === p.id && member.paid && !member.left,
         );
-        if (!m?.xp0 || !m.p?.skills) return null;
+        if (!m?.xp0 || !m.p?.skills || (m.role === "camp" && !m.camp)) return null;
         const multiplier = row.cleared && run.from == null ? 2 : 1;
         const gains = dungeonCombatSkills.map(
           (k) => Math.max(0, m.p.skills[k] - m.xp0[k]) * multiplier,
@@ -4274,7 +4349,26 @@ SOFTWARE.
         const overAt = session.party?.rec?.party?.over?.tick;
         const justSettled = overAt != null && overAt !== observedPartyOverAt && overAt === row?.at;
         observedPartyOverAt = overAt;
-        if (row && (row.at !== observedDungeonAt || justSettled)) {
+        const pending = pendingDungeonSession;
+        if (
+          pending &&
+          (pending.account !== p.id || p.lastTick > pending.at + 8 || row?.at > pending.at + 8)
+        )
+          pendingDungeonSession = null;
+        if (pendingDungeonSession && nearDungeonResult(pending, row, pending.at)) {
+          rememberDungeonEnd(pending, row.at);
+          pendingDungeonSession = null;
+        }
+        // The 8119 client pump may group up to 20 steps in a single bucket.
+        const lag = session.lastStepped - row?.at;
+        const canReadBatch =
+          lag >= 0 && lag <= Math.min(19, (row.ticks - 1) / 2) && Array.isArray(session.bucket);
+        if (
+          row &&
+          (row.at !== observedDungeonAt ||
+            justSettled ||
+            (canReadBatch && state.dungeonEnd?.at !== row.at))
+        ) {
           observedDungeonAt = row.at;
           if (Number.isSafeInteger(row.at) && Number.isSafeInteger(row.ticks) && row.ticks > 0) {
             // The client emits local solo and party payouts into its current step
@@ -4282,11 +4376,7 @@ SOFTWARE.
             const batch = session.bucket;
             let end = null;
             // One native paint can advance several ticks into the same batch.
-            if (
-              session.lastStepped >= row.at &&
-              session.lastStepped - row.at <= Math.min(8, (row.ticks - 1) / 2) &&
-              Array.isArray(batch)
-            ) {
+            if (canReadBatch) {
               for (let i = batch.length - 1; i >= 0; i--)
                 if (batch[i]?.kind === "depthsRunEnded") {
                   end = batch[i];
@@ -4295,42 +4385,57 @@ SOFTWARE.
             }
             const base = dungeonBaseline;
             const prior = state.dungeonEnd;
+            const seen = end && dungeonEventRuns.get(end);
             if (
               end &&
               Number.isFinite(end.xp) &&
               end.xp >= 0 &&
               sameDungeonResult(end, row) &&
-              (dungeonEventAccounts.get(end) ?? p.id) === p.id
+              (!seen || (seen.id === p.id && seen.at === row.at))
             ) {
-              // An exposed session may retain its last batch across a character switch.
-              dungeonEventAccounts.set(end, p.id);
+              // A retained bucket cannot pay a second, equally long run or a different character.
+              dungeonEventRuns.set(end, { id: p.id, at: row.at });
               rememberDungeonEnd(end, row.at);
             } else if (prior?.account === p.id && nearDungeonResult(prior, row, prior.at)) {
               if (prior.at !== row.at) state.dungeonEnd = { ...prior, at: row.at };
             } else {
-              let xp = settledPartyXp(p, row, session.party?.rec?.party);
-              if (
-                xp == null &&
-                base &&
-                base.id === p.id &&
-                base.start === row.at - row.ticks &&
-                base.from === row.from &&
-                base.party === Boolean(row.party) &&
-                !row.stopped &&
-                p.lastTick === row.at
-              ) {
-                const gains = base.skills.map(([skill, before]) =>
-                  Number.isFinite(p.skills[skill]) ? p.skills[skill] - before : NaN,
-                );
-                if (gains.every((n) => Number.isFinite(n) && n >= 0))
-                  xp = gains.reduce((a, b) => a + b, 0);
-              }
+              const xp =
+                settledPartyXp(p, row, session.party?.rec?.party) ??
+                personalDungeonGain(p, row, base);
               if (xp != null) rememberDungeonEnd({ ...row, xp }, row.at);
             }
           }
         }
         if (!run) {
-          dungeonBaseline = null;
+          // depthsPaid can clear party.rec before the updated log is visible.
+          const base = dungeonBaseline;
+          if (
+            !base?.party ||
+            base.id !== p.id ||
+            base.previousAt !== row?.at ||
+            (p.depths?.party !== base.partyId && !p.route?.depths?.group)
+          )
+            dungeonBaseline = null;
+          if (
+            !dungeonBaseline &&
+            p.depths?.party != null &&
+            p.route?.depths?.group &&
+            Number.isSafeInteger(p.depths.runs)
+          ) {
+            const skills = dungeonCombatSkills.map((k) => [k, p.skills[k]]);
+            if (skills.every(([, v]) => Number.isFinite(v)))
+              dungeonBaseline = {
+                id: p.id,
+                sampleAt: p.lastTick,
+                from: p.route.depths.level,
+                party: true,
+                partyId: p.depths.party,
+                runs: p.depths.runs,
+                previousAt: row?.at,
+                routeLevel: p.route.depths.level,
+                skills,
+              };
+          }
           return;
         }
         if (
@@ -4346,11 +4451,22 @@ SOFTWARE.
           party && member?.camp
             ? [...new Set([...dungeonCombatSkills, ...Object.keys(member.camp.xp ?? {})])]
             : dungeonCombatSkills;
-        const totals = party ? (member ? p.skills : null) : run.xp0;
+        const validMember = member && (member.role !== "camp" || member.camp?.xp);
+        const totals = party ? (validMember ? p.skills : null) : run.xp0;
         const skills = keys.map((k) => [k, totals?.[k]]);
         dungeonBaseline =
           Number.isSafeInteger(run.start) && skills.every(([, v]) => Number.isFinite(v))
-            ? { id: p.id, start: run.start, from: run.from ?? run.level, party: !!party, skills }
+            ? {
+                id: p.id,
+                start: run.start,
+                from: run.from ?? run.level,
+                party: !!party,
+                partyId: party?.id,
+                runs: p.depths.runs,
+                previousAt: row?.at,
+                routeLevel: p.route?.depths?.level,
+                skills,
+              }
             : null;
       }
       function receive(frame) {
@@ -4418,6 +4534,8 @@ SOFTWARE.
               state.dungeonEnd = null;
               dungeonBaseline = null;
               observedDungeonAt = null;
+              observedPartyOverAt = null;
+              pendingDungeonSession = null;
               state.sessionRevision++;
               state.player = m.you;
               state.boss = null;
@@ -4452,6 +4570,7 @@ SOFTWARE.
                     .map((x) => ({ itemId: x.itemId, qty: x.qty, coins: x.coins, side: x.side }))
                 : [];
               state.marketAwayTick = m.you.lastTick;
+              readOfflineDungeon(m.you, m.offline);
               state.settlements = [];
               state.settlementFloorTick = null;
               state.lastDropTick = null;
@@ -4562,6 +4681,23 @@ SOFTWARE.
               if (end && nearDungeonResult(end, row, frame.tick)) {
                 rememberDungeonEnd(end, row.at);
                 changed = true;
+              } else if (
+                end &&
+                state.player &&
+                Number.isFinite(end.xp) &&
+                end.xp >= 0 &&
+                (!row || row.at < frame.tick)
+              ) {
+                // The session summary may arrive just before its log row.
+                pendingDungeonSession = {
+                  account: state.player.id,
+                  at: frame.tick,
+                  from: end.from,
+                  level: end.level,
+                  ticks: end.ticks,
+                  cleared: end.cleared,
+                  xp: end.xp,
+                };
               }
               break;
             }
@@ -4837,6 +4973,9 @@ SOFTWARE.
           row?.at,
           run?.start,
           record?.over?.tick,
+          row && session.lastStepped - row.at <= 19
+            ? session.bucket?.[session.bucket.length - 1]
+            : null,
         ];
         if (sessionStamp && stamp.every((value, i) => value === sessionStamp[i])) return;
         sessionStamp = stamp;
@@ -4864,6 +5003,7 @@ SOFTWARE.
           observedTick = session?.state?.lastTick ?? null;
           observedDungeonAt = null;
           dungeonBaseline = null;
+          pendingDungeonSession = null;
           state.dungeonEnd = null;
           state.sessionRevision++;
           state.books = {};
@@ -4990,15 +5130,33 @@ SOFTWARE.
                   return;
                 try {
                   const frame = parse(text);
-                  if (Number.isSafeInteger(frame?.tick) && Array.isArray(frame.m))
-                    store.receive(frame);
+                  if (!Number.isSafeInteger(frame?.tick) || !Array.isArray(frame.m)) return;
+                  store.receive(frame);
+                  const live = session?.state;
+                  if (!live) return;
                   if (frame.m.some((m) => m?.t === "welcome")) {
-                    const live = session?.state;
-                    if (live) {
-                      const key = String(live.id) + ":" + String(live.name || "");
-                      if (key !== identity) onIdentityChange?.();
-                      identity = key;
-                    }
+                    const key = String(live.id) + ":" + String(live.name || "");
+                    if (key !== identity) onIdentityChange?.();
+                    identity = key;
+                  }
+                  // A hidden tab can go through multiple party changes between
+                  // timer callbacks. Sample the adopted state on the relevant
+                  // messages even while paints are suspended.
+                  if (
+                    (live.route?.depths ||
+                      live.depths?.party != null ||
+                      live.depths?.run ||
+                      live.depths?.log?.[0]?.at === live.lastTick) &&
+                    frame.m.some(
+                      (m) =>
+                        m?.t === "snapshot" ||
+                        m?.t === "depthsRec" ||
+                        m?.t === "depthsRecDelta" ||
+                        m?.t === "depthsPaid" ||
+                        m?.t === "welcome",
+                    )
+                  ) {
+                    store.refreshSession(session);
                   }
                 } catch {}
               });
@@ -5034,10 +5192,14 @@ SOFTWARE.
       scan();
       const timer = page.setInterval ? page.setInterval(scan, 250) : setInterval(scan, 250);
       timer?.unref?.();
+      page.document?.addEventListener?.("visibilitychange", scan);
+      page.addEventListener?.("pageshow", scan);
       return () => {
         active = false;
         generation++;
         (page.clearInterval || clearInterval)(timer);
+        page.document?.removeEventListener?.("visibilitychange", scan);
+        page.removeEventListener?.("pageshow", scan);
         if (socket && listener) socket.removeEventListener("message", listener);
       };
     }
@@ -8455,7 +8617,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.197";
+  const PLUGIN_VERSION = "0.4.198";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -12334,6 +12496,7 @@ SOFTWARE.
       reading.from === row.from &&
       reading.ticks === row.ticks &&
       reading.cleared === row.cleared &&
+      (reading.level == null || row.level == null || reading.level === row.level) &&
       (reading.party === undefined || reading.party === Boolean(row.party)) &&
       Number.isFinite(reading.xp) &&
       reading.xp >= 0
@@ -12359,6 +12522,7 @@ SOFTWARE.
       account: p.id,
       at: row.at,
       from: row.from,
+      level: row.level,
       ticks: row.ticks,
       cleared: row.cleared,
       party: Boolean(row.party),
@@ -12417,10 +12581,18 @@ SOFTWARE.
         : null;
     const rate = Number.isFinite(xp)
       ? fmt((xp * 3600000) / (last.ticks * GAME_DATA.constants.tickMs), 1)
-      : "—";
+      : null;
+    const personal =
+      rate === null
+        ? english
+          ? "Last run XP unavailable"
+          : "上趟经验未记录"
+        : english
+          ? `Last run ≈ ${rate} XP/h`
+          : `上趟约 ${rate} 经验/h`;
     return english
-      ? `D${zone.id} · Last ${recent.length} runs · ${pace} min/run · ${speed} clears/h | Last run ≈ ${rate} XP/h`
-      : `D${zone.id} · 近 ${recent.length} 趟 · 平均 ${pace} 分/趟 · ${speed} 通关/h ｜ 上趟约 ${rate} 经验/h`;
+      ? `D${zone.id} · Last ${recent.length} runs · ${pace} min/run · ${speed} clears/h | ${personal}`
+      : `D${zone.id} · 近 ${recent.length} 趟 · 平均 ${pace} 分/趟 · ${speed} 通关/h ｜ ${personal}`;
   }
   function syncDungeonRates(host) {
     const p = store.state.player,
@@ -27497,6 +27669,21 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
     }
   });
   scheduleNative();
+  function resumeDungeonRates() {
+    if (document.hidden) return;
+    // A result card can be the only XP source. Read it before painting the panel.
+    for (const host of document.querySelectorAll("[data-depths-card]:not([hidden])"))
+      syncDungeonRates(host);
+    for (const host of document.querySelectorAll("[data-depths-panel],[data-depths-sheet]"))
+      syncDungeonRates(host);
+  }
+  document.addEventListener("visibilitychange", resumeDungeonRates);
+  window.addEventListener("pageshow", resumeDungeonRates);
+  window.addEventListener("pagehide", (e) => {
+    if (e.persisted) return;
+    document.removeEventListener("visibilitychange", resumeDungeonRates);
+    window.removeEventListener("pageshow", resumeDungeonRates);
+  });
   const nativeInterval = setInterval(scheduleNative, 5000);
   window.addEventListener("pagehide", (e) => {
     if (e.persisted) return;
