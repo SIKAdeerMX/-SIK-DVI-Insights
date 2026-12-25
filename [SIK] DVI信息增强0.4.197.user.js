@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.196
+// @version      0.4.197
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -8455,7 +8455,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.196";
+  const PLUGIN_VERSION = "0.4.197";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -14885,32 +14885,54 @@ html.dvi-insights
     padding: 4px 9px;
   }
 }
-/* Align the native gear score with accuracy, armour and evasion. */
+/* Desktop stats span three gear slots (184px). The wider mobile bag spans both sets of slots. */
 html.dvi-insights[data-dvi-feature-equipment="on"] .worn-stats:has(> .worn-gs-box[data-gs]) {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 4px;
+  gap: 6px 4px;
 }
-html.dvi-insights[data-dvi-feature-equipment="on"] .worn-stats:has(> .worn-gs-box[data-gs]) > span {
+html.dvi-insights[data-dvi-feature-equipment="on"]
+  #app
+  .worn-stats:has(> .worn-gs-box[data-gs])
+  > span {
   min-width: 0;
   text-align: center;
   white-space: normal;
+  overflow-wrap: anywhere;
+  flex-direction: column-reverse;
+  color: var(--ink-muted, var(--ink));
 }
 html.dvi-insights[data-dvi-feature-equipment="on"]
   #app
   .worn-stats:has(> .worn-gs-box[data-gs])
   > span
   > b {
+  max-width: 100%;
+  white-space: normal;
   font-family: var(--mono, monospace);
   font-size: var(--fs-sm, 12px);
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
 }
-html.dvi-insights[data-dvi-feature-equipment="on"] .worn-stats > span[data-gs].worn-gs-box {
-  padding-inline-start: 4px;
-  border-inline-start: 1px solid var(--edge);
+html.dvi-insights[data-dvi-feature-equipment="on"]
+  #app
+  .worn-stats:has(> .worn-gs-box[data-gs])
+  > span
+  > b
+  > .stat-lift {
+  display: block;
+  margin: 0;
+  white-space: normal;
   color: var(--ink-muted, var(--ink));
+  font-weight: 400;
+}
+@media (min-width: 351px) {
+  html.dvi-insights.m-on[data-dvi-feature-equipment="on"]
+    [data-m-worn-home]
+    .worn-stats:has(> .worn-gs-box[data-gs]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 /* Mobile market: retain scrolling/pinch zoom, avoid smart double-tap/input zoom. */
 @media (pointer: coarse) {
