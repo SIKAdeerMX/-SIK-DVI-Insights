@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.199
+// @version      0.4.200
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -8670,7 +8670,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.199";
+  const PLUGIN_VERSION = "0.4.200";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -12398,6 +12398,23 @@ SOFTWARE.
     table.classList.remove("dvi-al-priced", "dvi-al-sorted");
     nativeAlchemyView = null;
   }
+  function refreshAlchemyTable() {
+    const win = nativeAlchemyView?.win,
+      p = store.state.player;
+    if (
+      !win?.isConnected ||
+      win.closest("[hidden]") ||
+      document.hidden ||
+      !p ||
+      !insightFeatureEnabled("work")
+    )
+      return;
+    syncNativeAlchemy(
+      win,
+      p,
+      win.querySelector('[data-al="product"][aria-pressed=true]')?.dataset.v,
+    );
+  }
   function syncNativeAlchemy(win, p, product) {
     const body = win?.querySelector("[data-al-rows]"),
       head = win?.querySelector("[data-al-thead]");
@@ -12414,7 +12431,7 @@ SOFTWARE.
         win,
         direction: 0,
         visible: new Set(),
-        scrollDirty: false,
+        ordered: [],
       };
       if (typeof IntersectionObserver === "function")
         view.observer = new IntersectionObserver(
@@ -12427,7 +12444,7 @@ SOFTWARE.
                 view.scrollDirty = true;
               } else view.visible.delete(entry.target);
             }
-            if (view.scrollDirty) scheduleAlchemyPanel();
+            if (view.scrollDirty) refreshAlchemyTable();
           },
           { root: body, rootMargin: "80px 0px" },
         );
@@ -12438,20 +12455,13 @@ SOFTWARE.
           view.direction = view.direction === 1 ? -1 : 1;
         } else if (e.target.closest("[data-al-sort]")) view.direction = 0;
         else return;
-        if (!view.direction)
-          for (const row of body.children) if (row.style.order) row.style.removeProperty("order");
-        view.paint = null;
-        syncNativeAlchemy(
-          win,
-          store.state.player,
-          win.querySelector('[data-al="product"][aria-pressed=true]')?.dataset.v,
-        );
+        refreshAlchemyTable();
       };
       head.addEventListener("click", view.click);
     }
-    let button = head.querySelector(".dvi-al-cost-sort");
+    let button = view.button;
     if (!button) {
-      button = document.createElement("button");
+      button = view.button = document.createElement("button");
       button.type = "button";
       button.className = "al-tnum dvi-al-cost-sort";
       // Native rebuilds every row when its quantity input blurs.
@@ -12462,8 +12472,8 @@ SOFTWARE.
         )
           e.preventDefault();
       });
-      head.append(button);
     }
+    if (button.parentElement !== head) head.append(button);
     const sorted = view.direction !== 0;
     if (view.table.classList.contains("dvi-al-sorted") !== sorted)
       view.table.classList.toggle("dvi-al-sorted", sorted);
@@ -12473,84 +12483,112 @@ SOFTWARE.
     const now = Date.now(),
       cache = view.paint,
       revision = store.state.quoteRevision;
-    const rebuilt = view.first !== body.firstElementChild || view.last !== body.lastElementChild;
-    if (rebuilt) {
-      view.first = body.firstElementChild;
-      view.last = body.lastElementChild;
-      view.visible.clear();
-      if (view.observer) {
-        view.observer.disconnect();
-        for (const row of body.children)
-          if (row.hasAttribute("data-al-row")) view.observer.observe(row);
-      }
-    }
-    if (
-      !view.scrollDirty &&
-      cache &&
-      cache.first === body.firstElementChild &&
-      cache.last === body.lastElementChild &&
-      cache.product === product &&
-      cache.id === p.id &&
-      cache.ironman === p.ironman &&
-      cache.lang === i18n.language &&
-      now - cache.time < 15000 &&
-      (cache.revision === revision || now - cache.time < 1000)
-    )
-      return;
-    const checkOrder =
-      sorted &&
-      (rebuilt ||
-        !cache ||
-        cache.product !== product ||
-        cache.id !== p.id ||
-        cache.ironman !== p.ironman ||
-        view.orderRevision !== revision ||
-        now - (view.orderTime ?? 0) >= 15000);
-    const rows = [],
+    const rebuilt =
+      view.first !== body.firstElementChild ||
+      view.last !== body.lastElementChild ||
+      view.count !== body.childElementCount;
+    const changed =
+      !cache ||
+      cache.product !== product ||
+      cache.id !== p.id ||
+      cache.ironman !== p.ironman ||
+      cache.lang !== i18n.language ||
+      now - cache.time >= 15000 ||
+      (cache.revision !== revision && (rebuilt || now - cache.time >= 1000));
+    const reorder = view.paintedDirection !== view.direction;
+    if (!rebuilt && !changed && !reorder && !view.scrollDirty) return;
+    if (changed)
+      view.paint = {
+        product,
+        id: p.id,
+        ironman: p.ironman,
+        lang: i18n.language,
+        revision,
+        time: now,
+        prices: new Map(),
+      };
+    const { prices } = view.paint,
       merchant = {};
-    for (const row of checkOrder || !view.observer ? body.children : view.visible) {
-      if (!row.hasAttribute("data-al-row")) continue;
-      const id = Number(row.dataset.item),
-        per = alchemyModel.yieldPerItem(id, product);
+    function price(id) {
+      if (prices.has(id)) return prices.get(id);
+      const per = alchemyModel.yieldPerItem(id, product);
       const q = p.ironman
         ? { price: globalThis.DVIPlannerCore.vendorPrice(id, merchant, GAME_DATA), estimated: true }
         : bossFeedPrice(id, p, now);
       const cost = per > 0 && q?.price > 0 ? q.price / per : null;
-      if (checkOrder) rows.push({ row, cost });
-      if (view.observer && !view.visible.has(row)) continue;
+      const result = { cost, estimated: q?.estimated };
+      prices.set(id, result);
+      return result;
+    }
+    if (rebuilt || reorder || (sorted && changed)) {
+      // The game replaces the tbody on stock changes. Carry the visible positions
+      // over to its new rows before paint, without forcing layout or moving inputs.
+      const rows = Array.from(body.querySelectorAll(":scope>[data-al-row]"));
+      if (rebuilt) {
+        view.first = body.firstElementChild;
+        view.last = body.lastElementChild;
+        view.count = body.childElementCount;
+        view.observer?.disconnect();
+        if (view.observer) for (const row of rows) view.observer.observe(row);
+      }
+      if (sorted) {
+        const ids = rows.map((row) => Number(row.dataset.item));
+        if (
+          changed ||
+          reorder ||
+          ids.length !== view.ids?.length ||
+          ids.some((id, i) => id !== view.ids[i])
+        ) {
+          const values = ids.map((id) => price(id).cost);
+          view.ids = ids;
+          view.indices = ids
+            .map((_, i) => i)
+            .sort((a, b) =>
+              values[a] === null
+                ? Number(values[b] !== null)
+                : values[b] === null
+                  ? -1
+                  : (values[a] - values[b]) * view.direction,
+            );
+        }
+      } else for (const row of rows) if (row.style.order) row.style.removeProperty("order");
+      const ordered = sorted ? view.indices.map((i) => rows[i]) : rows;
+      const visible = new Set();
+      ordered.forEach((row, i) => {
+        if (sorted && row.style.order !== String(i)) row.style.order = String(i);
+        const prior = view.ordered[i];
+        if (!view.visible.has(prior)) return;
+        visible.add(row);
+        if (rebuilt && !prior.isConnected) {
+          const cell = prior.querySelector(".dvi-al-cost");
+          if (cell && !row.querySelector(".dvi-al-cost")) row.append(cell);
+        }
+      });
+      view.ordered = ordered;
+      view.visible = visible;
+      view.paintedDirection = view.direction;
+    }
+    for (const row of view.observer ? view.visible : view.ordered) {
+      const { cost, estimated } = price(Number(row.dataset.item));
       let cell = row.querySelector(".dvi-al-cost");
       if (!cell) {
         cell = document.createElement("span");
         cell.className = "dvi-al-cost";
         row.append(cell);
       }
-      setNativeText(cell, cost === null ? "—" : (q.estimated ? "≈ " : "") + fmt(cost, 2));
-    }
-    if (checkOrder) {
-      view.orderRevision = revision;
-      view.orderTime = now;
-      rows.sort((a, b) =>
-        a.cost === null
-          ? Number(b.cost !== null)
-          : b.cost === null
-            ? -1
-            : (a.cost - b.cost) * view.direction,
-      );
-      rows.forEach(({ row }, i) => {
-        if (row.style.order !== String(i)) row.style.order = String(i);
-      });
+      setNativeText(cell, cost === null ? "—" : (estimated ? "≈ " : "") + fmt(cost, 2));
     }
     view.scrollDirty = false;
-    view.paint = {
-      first: body.firstElementChild,
-      last: body.lastElementChild,
-      product,
-      id: p.id,
-      ironman: p.ironman,
-      lang: i18n.language,
-      revision,
-      time: now,
-    };
+  }
+  function mountAlchemyLauncher(list) {
+    const toolbar =
+      list && (list.querySelector(".route-next") || list.querySelector(".route-heading"));
+    if (!toolbar) return false;
+    if (!alchemyRankingsView) alchemyRankingsView = mountAlchemyRankings();
+    const { launch } = alchemyRankingsView;
+    setNativeText(launch, t("炼金表"));
+    if (launch.parentElement !== toolbar) toolbar.append(launch);
+    return true;
   }
   function renderAlchemy(actual, panelOnly = false) {
     const p = store.state.player,
@@ -12574,14 +12612,8 @@ SOFTWARE.
     else clearNativeAlchemy();
     const list =
       enabled && document.querySelector("[data-routes] [data-al-job]")?.closest("[data-routes]");
-    const toolbar =
-      list && (list.querySelector(".route-next") || list.querySelector(".route-heading"));
-    if (toolbar) {
-      if (!alchemyRankingsView) alchemyRankingsView = mountAlchemyRankings();
-      const view = alchemyRankingsView;
-      if (view.launch.parentElement !== toolbar) toolbar.append(view.launch);
-      setNativeText(view.launch, t("炼金表"));
-      if (view.dialog?.open) renderAlchemyRankings(view, p);
+    if (mountAlchemyLauncher(list)) {
+      if (alchemyRankingsView.dialog?.open) renderAlchemyRankings(alchemyRankingsView, p);
     } else if (alchemyRankingsView) {
       const { launch, dialog } = alchemyRankingsView;
       if (dialog?.open) dialog.close();
@@ -14668,6 +14700,7 @@ html.dvi-insights .dvi-feed-best [data-dvi-item-art] {
 [data-al-window] .dvi-al-sorted .al-tbody {
   display: flex;
   flex-direction: column;
+  overflow-anchor: none;
 }
 [data-al-window] .dvi-al-sorted .al-trow {
   flex: none;
@@ -14713,6 +14746,8 @@ html.dvi-insights.m-on .routes .route-next:has(> .dvi-alchemy-rank-launch) butto
 .route-next > .dvi-alchemy-rank-launch {
   margin-inline-start: 6px;
   pointer-events: auto;
+  flex: none;
+  white-space: nowrap;
 }
 html.m-on .route-next > .dvi-alchemy-rank-launch {
   height: 32px;
@@ -20395,7 +20430,7 @@ html[data-dvi-feature-buffCompact="on"] .buff-sheet :is(.bt-drink,[data-bp]):dis
     const bySlot = new Map(previous?.map((entry) => [entry.slot, entry]));
     const detached = new Map(
       previous
-        ?.filter((entry) => entry.item && entry.label && !entry.slot.isConnected)
+        ?.filter((entry) => entry.item && entry.label && !entry.label.isConnected)
         .map((entry) => [entry.id, entry.label]),
     );
     const entries = Array.from(children, (slot, index) => {
@@ -27460,6 +27495,8 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
     if (!document.hidden) {
       remountNativeRows();
       remountBattleRows();
+      restoreAlchemyLauncher();
+      refreshAlchemyTable();
       scheduleNative();
     }
   });
@@ -27551,6 +27588,18 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
       return !node.closest("[hidden]") && !!node.closest(nativeSurfaceSelector);
     return true;
   }
+  function restoreAlchemyLauncher() {
+    if (
+      !alchemyRankingsView ||
+      alchemyRankingsView.launch.isConnected ||
+      !store.state.player ||
+      !insightFeatureEnabled("work")
+    )
+      return;
+    mountAlchemyLauncher(
+      document.querySelector("[data-routes] [data-al-job]")?.closest("[data-routes]"),
+    );
+  }
   function handleNativeMutations(records) {
     if (document.hidden) return;
     const changes = [],
@@ -27560,6 +27609,9 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
       tip = false,
       homeTimers = false,
       discovery = false;
+    let alchemyTable = false,
+      bankRows = false,
+      marketRows = false;
     const hasEffect = globalThis.DVIPresentation.changeHasEffect;
     for (const change of records) {
       const node = change.target.nodeType === 3 ? change.target.parentElement : change.target;
@@ -27579,17 +27631,29 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
         if (
           node.matches(
             "[data-al-veil],[data-al-rows],[data-al-thead],[data-al-products],[data-al-sum],[data-al-list],[data-al-foot]",
-          ) &&
-          !(
-            change.type === "childList" &&
-            [...change.addedNodes, ...change.removedNodes].every(
-              (n) => n.nodeType === 1 && n.matches(".dvi-al-cost-sort"),
-            )
           )
-        )
+        ) {
+          if (
+            node === nativeAlchemyView?.head &&
+            change.type === "childList" &&
+            change.addedNodes.length === 1 &&
+            change.addedNodes[0] === nativeAlchemyView.button &&
+            !change.removedNodes.length
+          )
+            continue;
+          if (node === nativeAlchemyView?.body || node === nativeAlchemyView?.head)
+            alchemyTable = true;
           scheduleAlchemyPanel();
+        }
         continue;
       }
+      if (
+        change.type === "childList" &&
+        change.addedNodes.length === 1 &&
+        change.addedNodes[0] === alchemyRankingsView?.launch &&
+        !change.removedNodes.length
+      )
+        continue;
       let scope = nodes.get(node);
       if (scope === undefined) {
         scope = node.matches(".tip[data-tip]")
@@ -27642,13 +27706,41 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
           const view = bankViews.get(node) ?? marketValueViews.get(node);
           if (view && change.type === "childList" && node.closest("[hidden]"))
             releaseHiddenInventoryList(node, view);
+          else if (view?.sorted && change.type === "childList") {
+            if (bankViews.has(node)) bankRows = true;
+            else marketRows = true;
+            continue;
+          }
           if (!view || view.sorted) inventory = true;
+        } else if (
+          change.type === "childList" &&
+          change.removedNodes.length &&
+          node.parentElement?.matches(inventorySurfaceSelector)
+        ) {
+          // Market patches can replace a single slot's children and remove its
+          // style and value label without changing the list or the slot itself.
+          const parent = node.parentElement;
+          if (
+            marketValueViews.get(parent)?.sorted &&
+            Array.from(change.removedNodes).some((n) => n.classList?.contains("dvi-market-value"))
+          )
+            marketRows = true;
+          if (
+            bankViews.get(parent)?.sorted &&
+            Array.from(change.removedNodes).some((n) => n.classList?.contains("dvi-bank-value"))
+          )
+            bankRows = true;
         }
         continue;
       }
       changes.push(change);
       if (!discovery && shouldScheduleNative(change, node)) discovery = true;
     }
+    // Only restore the affected controls and active sorts in this microtask.
+    // Forecasts, profit details and unrelated surfaces keep their normal cadence.
+    if (alchemyTable) refreshAlchemyTable();
+    if (bankRows) syncInventory();
+    if (marketRows) syncMarketInventory();
     const priorReading = dungeonLastReading;
     for (const host of dungeonHosts) syncDungeonRates(host);
     if (priorReading !== dungeonLastReading)
@@ -27660,6 +27752,7 @@ html.m-on .account-tabs .dvi-insights-settings-tab{white-space:normal;overflow-w
     if (tip) syncNativeTip();
     if (!changes.length) return;
     syncHomeAfterNativeRepaint(changes);
+    restoreAlchemyLauncher();
     // Native gives enhancement the title but leaves main-route controls beside
     // it. Reconcile before paint, including characterData-only native updates.
     if (
