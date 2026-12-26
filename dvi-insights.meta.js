@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.198
+// @version      0.4.199
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT

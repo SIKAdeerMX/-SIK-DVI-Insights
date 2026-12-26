@@ -1,10 +1,12 @@
-# [SIK] DVI Insights 0.4.198
+# [SIK] DVI Insights 0.4.199
 
-[中文安装包 / Download 0.4.198](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.198.user.js)
+[中文安装包 / Download 0.4.199](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.199.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.199 炼金锅按目标等级估算总用时和材料总需，逐级调整速度，按当前经验加成计算，不含补货时间。多选按勾选顺序重复每批用量，「全部」按当前库存，空库存按一件。炼金锅和钥匙台列出单价、库存、已知在售量、估价及补齐成本。
 
 0.4.198 修复切换标签页后地牢连战可能漏记上趟个人经验的问题，回到前台立即刷新。战斗位和后勤位都按本人上趟所得与用时折算经验/小时。无法确认时显示「上趟经验未记录」。
 
@@ -209,6 +211,8 @@ GitHub 和本地安装包从本版起包含固定更新地址。使用 Stay 导�
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.199 estimates the time and materials needed to reach your target Alchemy level. Cauldron speed updates each level, with current XP bonuses and no restocking time. Batches repeat in pick order. All uses current stock or one item when empty. The cauldron and key bench show unit prices, inventory, known listings, material value and restocking costs.
 
 0.4.198 fixes missing personal XP during consecutive dungeon runs in a background tab and refreshes the panel when you return. XP per hour uses your own payout and the duration of the last run, including camp work. If the payout cannot be verified, the panel says so.
 

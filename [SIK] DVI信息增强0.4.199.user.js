@@ -2,7 +2,7 @@
 // @name         [SIK] DVI Insights
 // @name:zh-CN   [SIK] DVI信息增强
 // @namespace    SIKAer.DVIInsights
-// @version      0.4.198
+// @version      0.4.199
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
@@ -5745,9 +5745,13 @@ SOFTWARE.
         materials = new Map(rules?.materials.map((row) => [row[0], row])),
         flaskLuck = new Map(rules?.flaskLuck);
       const products = Object.keys(rules?.products ?? {});
-      function characterRates(p, product, tick = p.lastTick) {
-        const level = model.level(p.skills?.alchemy ?? 0),
-          id = p.equipment?.flask;
+      function characterRates(
+        p,
+        product,
+        tick = p.lastTick,
+        level = model.level(p.skills?.alchemy ?? 0),
+      ) {
+        const id = p.equipment?.flask;
         const flask = model.tool(id),
           flaskPace = 1 + rules.flaskPaceShare * (flask?.slot === "flask" ? flask.bonus : 0);
         const xpTool = rules.flaskXpTools[model.base(id ?? 0)];
@@ -5780,6 +5784,10 @@ SOFTWARE.
           (p.guildBonus ?? 0);
         return { pace, progress, xpFactor, xpBonus };
       }
+      function itemsPerHour(material, { pace, progress }) {
+        const work = Math.max(1, Math.round(material[2] / pace));
+        return Math.min(rules.maxPerTick, progress / work) * (3600000 / data.constants.tickMs);
+      }
       function rate(
         player,
         product,
@@ -5802,10 +5810,8 @@ SOFTWARE.
         if (level < Math.max(recipe.level, material[1]) || !(perItem > 0 && houseValue > 0))
           return null;
         const p = active ? player : model.projectedMastery(player, ["alchemy"]);
-        const { pace, progress, xpFactor, xpBonus } = characterRates(p, product, tick);
-        const work = Math.max(1, Math.round(material[2] / pace));
-        const ticksPerHour = 3600000 / data.constants.tickMs;
-        const perTick = Math.min(rules.maxPerTick, progress / work);
+        const rates = characterRates(p, product, tick),
+          { xpFactor, xpBonus } = rates;
         const worldXp = active
           ? windows
               .filter((w) => w.fromTick <= tick && w.toTick >= tick)
@@ -5819,7 +5825,7 @@ SOFTWARE.
           material[6 + index],
         );
         const clean = cleanChance * Math.max(1, Math.round(rules.cleanFindTimes * perItem));
-        const items = perTick * ticksPerHour;
+        const items = itemsPerHour(material, rates);
         return {
           items,
           perItem,
@@ -5875,24 +5881,69 @@ SOFTWARE.
         }
         return { ticks: 3600000 / data.constants.tickMs, inputs, outputs, xp, duration };
       }
-      // A run exhausts each pick in order. XP fractions carry over between items.
-      function goal(player, product, picks, targetXp, options) {
-        const carry = player.alchemy?.carry?.xp;
-        let remaining =
-          targetXp * 1000 - (Number.isInteger(carry) && carry >= 0 && carry < 1000 ? carry : 0);
-        let hours = 0;
-        const inputs = {};
-        for (const pick of picks) {
-          if (remaining <= 0) break;
-          const row = rate(player, product, pick.id, options);
-          if (!row || !(pick.qty > 0)) continue;
-          const xp = Math.round((1000 * row.xp) / row.items);
-          const qty = xp > 0 ? Math.min(pick.qty, Math.ceil(remaining / xp)) : pick.qty;
-          inputs[pick.id] = (inputs[pick.id] ?? 0) + qty;
-          remaining -= qty * xp;
-          hours += qty / row.items;
+      // One native batch is finite. Level planning can repeat it, preserving
+      // the pick cursor and thousandths of XP across batches and level-ups.
+      function goal(player, product, picks, targetXp, options = {}) {
+        const inputs = {},
+          rows = [];
+        if (!Number.isSafeInteger(targetXp) || targetXp <= 0)
+          return { inputs, hours: 0, missingXp: 0 };
+        let batchXp = 0n;
+        for (const { id, qty } of picks) {
+          if (!Number.isSafeInteger(qty) || qty <= 0) continue;
+          const r = rate(player, product, id, options);
+          if (!r || !(r.xp > 0 && r.items > 0)) continue;
+          const xp = BigInt(Math.round((1000 * r.xp) / r.items));
+          if (!xp) continue;
+          rows.push({ id, qty, xp, material: materials.get(id) });
+          batchXp += BigInt(qty) * xp;
         }
-        return { inputs, hours, missingXp: Math.max(0, Math.ceil(remaining / 1000)) };
+        if (!batchXp) return { inputs, hours: 0, missingXp: targetXp };
+        const p = options.active ? player : model.projectedMastery(player, ["alchemy"]);
+        const carry = player.alchemy?.carry?.xp;
+        const target = BigInt(targetXp) * 1000n,
+          start = p.skills.alchemy;
+        let earned = BigInt(Number.isInteger(carry) && carry >= 0 && carry < 1000 ? carry : 0);
+        let hours = 0,
+          index = 0,
+          used = 0;
+        const add = (row, n, rates) => {
+          inputs[row.id] = (inputs[row.id] ?? 0) + n;
+          hours += n / itemsPerHour(row.material, rates);
+        };
+        while (earned < target) {
+          const level = model.level(start + Number(earned / 1000n));
+          const rates = characterRates(p, product, options.tick, level);
+          const next = data.xpTable[level + 1];
+          const end = next && next - start < targetXp ? BigInt(next - start) * 1000n : target;
+          // Any whole rotation ends at the same cursor, even mid-pick.
+          // Skip rotations below the next level instead of iterating per item.
+          const cycles = options.replenish ? (end - earned - 1n) / batchXp : 0n;
+          if (cycles > 0n) {
+            for (const row of rows) add(row, Number(cycles * BigInt(row.qty)), rates);
+            earned += cycles * batchXp;
+          }
+          while (earned < end) {
+            const row = rows[index],
+              n = Math.min(row.qty - used, Number((end - earned + row.xp - 1n) / row.xp));
+            add(row, n, rates);
+            earned += BigInt(n) * row.xp;
+            used += n;
+            if (used === row.qty) {
+              used = 0;
+              if (++index === rows.length) {
+                if (!options.replenish)
+                  return {
+                    inputs,
+                    hours,
+                    missingXp: Math.max(0, targetXp - Number(earned / 1000n)),
+                  };
+                index = 0;
+              }
+            }
+          }
+        }
+        return { inputs, hours, missingXp: 0 };
       }
       function* candidates(player, product) {
         const index = products.indexOf(product),
@@ -7175,10 +7226,12 @@ SOFTWARE.
         "Assumes 24 hours of key crafting at the current rarity and speed, excluding restocking and travel.",
       "按当前每把经验及速度估算，材料不足按补齐计算。":
         "Uses the current XP per key and crafting speed, with materials replenished as needed.",
-      "按原生选料顺序、现有库存和数量上限估算，经验加成按当前状态。":
-        "Uses the game’s pick order, current stock, quantity limits and active XP bonuses.",
-      "炼完当前所选材料约需 {time}，距目标还差 {xp} XP":
-        "About {time} to dissolve the current picks, leaving {xp} XP to the target.",
+      "升到 {level} 级约需 {time} · 还需 {xp} XP": "About {time} to level {level} · {xp} XP left",
+      "请选择可溶解的材料。": "Select a material you can dissolve.",
+      "按当前经验加成逐级计算速度，不含补料时间。":
+        "Speed updates each level. Uses current XP bonuses and excludes restocking time.",
+      "按勾选顺序重复每批用量，「全部」按库存，无库存按 1 件。":
+        "Repeats batches in pick order. All uses the amount in stock, or 1 if empty.",
       "公开 {days} 日均价（估价）": "Public {days}-day trade average (estimate)",
       炼金: "Alchemy",
       炼金期望日利: "Expected alchemy profit/day",
@@ -8617,7 +8670,7 @@ SOFTWARE.
   });
 
   // ---- Plugin version ----
-  const PLUGIN_VERSION = "0.4.198";
+  const PLUGIN_VERSION = "0.4.199";
 
   // ---- src/settings.js ----
   /* Public feature preferences; never reads or changes native game settings. */
@@ -12055,13 +12108,93 @@ SOFTWARE.
       stock = {};
     for (const stack of p.pack ?? [])
       pack.set(stack.itemId, (pack.get(stack.itemId) ?? 0) + stack.qty);
-    const picks = selectedAlchemyPicks(win, product, p).map(({ id, qty }) => {
-      stock[id] = (p.bank?.[id] ?? 0) + (pack.get(id) ?? 0);
-      return { id, qty: Math.min(qty ?? Infinity, stock[id]) };
-    });
+    const selected = selectedAlchemyPicks(win, product, p);
     const options = { active: true, windows: store.state.windows };
-    const hour = alchemyModel.hour(p, product, picks, options);
-    return hour ? { hour, stock, picks, product, options } : null;
+    const picks = [],
+      available = [];
+    for (const { id, qty } of selected) {
+      stock[id] = (p.bank?.[id] ?? 0) + (pack.get(id) ?? 0);
+      // Daily profit reflects the native runnable batch. For a target the
+      // selected quantities define one repeatable batch, even after a stockout.
+      available.push({ id, qty: Math.min(qty ?? Infinity, stock[id]) });
+      picks.push({ id, qty: qty ?? Math.max(1, stock[id]) });
+    }
+    const hour = alchemyModel.hour(p, product, available, options);
+    if (!hour && !picks.some(({ id }) => alchemyModel.rate(p, product, id, options)?.xp > 0))
+      return null;
+    return { hour, stock, picks, product, options };
+  }
+  function alchemyMaterialsHtml(plan, { stock, picks }, p, now) {
+    const core = globalThis.DVIPlannerCore,
+      books = p.ironman ? {} : store.state.books;
+    const value = (flow) =>
+      core.valueFlows(flow, books, "buy", 0, now, GAME_DATA, { publicPurchaseHistory: true });
+    const money = (q) =>
+      q.total === null ? t("待报价") : (q.estimated.length ? "≈ " : "") + fmt(q.total, 2);
+    const missing = {};
+    const order = picks
+      ? [...new Set(picks.map((r) => r.id))]
+      : Object.keys(plan.inputs).map(Number);
+    const rows = order
+      .filter((id) => plan.inputs[id] > 0)
+      .map((id) => {
+        const need = plan.inputs[id];
+        const owned = stock[id] ?? 0,
+          shortage = (missing[id] = Math.max(0, need - owned));
+        const cell = (n) =>
+          "<td>" +
+          n.toLocaleString("en-GB") +
+          "<small>" +
+          money(value({ [id]: n })) +
+          "</small></td>";
+        const sale = globalThis.DVIAlchemy.marketStock(books[id], now);
+        const offered =
+          sale?.qty == null ? "—" : sale.qty.toLocaleString("en-GB") + (sale.partial ? "+" : "");
+        const listed = p.ironman ? "" : "<small>" + t("在售量") + " " + offered + "</small>";
+        return (
+          "<tr><td>" +
+          escape(itemName(id)) +
+          "<small>" +
+          money(value({ [id]: 1 })) +
+          "</small>" +
+          listed +
+          "</td>" +
+          cell(need) +
+          cell(owned) +
+          cell(shortage) +
+          "</tr>"
+        );
+      });
+    const head = [
+      ["材料", "金币/件"],
+      ["总需", "估价"],
+      ["库存", "估价"],
+      ["需补", "成本"],
+    ]
+      .map(([name, sub]) => '<th scope="col">' + t(name) + "<small>" + t(sub) + "</small></th>")
+      .join("");
+    const total = (label, flow) => {
+      const q = value(flow);
+      return (
+        "<span>" +
+        t(label) +
+        " <b>" +
+        money(q) +
+        (q.total === null ? "" : " " + t("金币")) +
+        "</b></span>"
+      );
+    };
+    return (
+      '<div class="dvi-alchemy-cost">' +
+      total("材料估价", plan.inputs) +
+      total("补齐成本", missing) +
+      "</div>" +
+      '<table class="dvi-materials"><thead><tr>' +
+      head +
+      "</tr></thead><tbody>" +
+      rows.join("") +
+      "</tbody></table>"
+    );
   }
   function syncAlchemyMenuPlan(win, p, keys) {
     const stop = win.querySelector(keys ? "[data-kb-stop]" : "[data-al-stop]");
@@ -12072,7 +12205,7 @@ SOFTWARE.
       box.className = "dvi-native-work dvi-alchemy-plan";
       box.dataset.noI18n = "";
       box.innerHTML =
-        '<details><summary><span data-estimate></span><span class="dvi-native-action"></span></summary><div class="dvi-alchemy-plan-body"><div data-pricing></div><div class="dvi-native-controls"><label><span data-to></span> <input type="number" min="1" step="1"> <span data-unit></span></label><button type="button"></button></div><div data-goal></div><small class="dvi-note" data-basis></small></div></details>';
+        '<details><summary><span data-estimate></span><span class="dvi-native-action"></span></summary><div class="dvi-alchemy-plan-body"><div class="dvi-native-controls"><label><span data-to></span> <input type="number" min="1" step="1"> <span data-unit></span></label><button type="button"></button></div><div data-goal></div><small class="dvi-note" data-basis></small><div data-pricing></div></div></details>';
       const input = box.querySelector("input"),
         button = box.querySelector("button"),
         details = box.firstElementChild;
@@ -12143,6 +12276,7 @@ SOFTWARE.
       i18n.language,
       levels,
       p.skills.alchemy,
+      p.alchemy?.carry?.xp,
       p.ironman,
       keyStock,
       preferences.potionCost,
@@ -12166,10 +12300,10 @@ SOFTWARE.
     );
     setNativeText(box.querySelector(".dvi-native-action"), t(levels ? "升级计算" : "收益明细"));
     const defaultTarget = String(Math.min(level + 1, Number(input.max)));
-    const initial = hour ? defaultTarget : "";
+    const initial = batch ? defaultTarget : "";
     if (!view.targetEdited && input.value !== initial) input.value = initial;
     if (!input.placeholder) input.placeholder = "—";
-    if (input.disabled !== !hour) input.disabled = button.disabled = !hour;
+    if (input.disabled !== !batch) input.disabled = button.disabled = !batch;
     if (!details.open) return;
     updateNativeResult(
       box.querySelector("[data-pricing]"),
@@ -12189,7 +12323,7 @@ SOFTWARE.
       input.setAttribute("aria-label", t("目标等级"));
     const goal = box.querySelector("[data-goal]");
     let result = "";
-    if (levels && hour?.xp > 0 && view.requested) {
+    if (levels && batch && view.requested) {
       if (!input.value && !input.validity.badInput) {
         input.value = defaultTarget;
         view.targetEdited = false;
@@ -12208,34 +12342,38 @@ SOFTWARE.
                 Object.entries(batch.recipe).map(([id, qty]) => [id, qty * count]),
               ),
             }
-          : alchemyModel.goal(p, batch.product, batch.picks, xp, batch.options);
-        const materials = Object.entries(plan.inputs).map(([id, mean]) => {
-          const owned = batch.stock[id] ?? 0,
-            shortage = Math.max(0, mean - owned);
-          return { id: Number(id), mean, owned, shortage };
+          : alchemyModel.goal(p, batch.product, batch.picks, xp, {
+              ...batch.options,
+              replenish: true,
+            });
+        const summary = t("升到 {level} 级约需 {time} · 还需 {xp} XP", {
+          level: target,
+          time: duration(Math.ceil(plan.hours * 3600)),
+          xp: fmt(xp),
         });
-        const summary = plan.missingXp
-          ? t("炼完当前所选材料约需 {time}，距目标还差 {xp} XP", {
-              time: duration(plan.hours * 3600),
-              xp: fmt(plan.missingXp),
-            })
-          : t("约 {time} · 还需 {xp} XP", { time: duration(plan.hours * 3600), xp: fmt(xp) });
-        result =
-          '<p class="dvi-plan-result">' +
-          escape(summary) +
-          "</p>" +
-          nativeMaterialHtml(materials, p.ironman ? {} : store.state.books);
+        result = plan.missingXp
+          ? t("请选择可溶解的材料。")
+          : '<p class="dvi-plan-result">' +
+            escape(summary) +
+            "</p>" +
+            alchemyMaterialsHtml(plan, batch, p, now);
       }
     }
     updateNativeResult(goal, result);
+    const basis = keys
+      ? "按当前每把经验及速度估算，材料不足按补齐计算。"
+      : "按当前经验加成逐级计算速度，不含补料时间。";
+    const mix =
+      !keys && batch?.picks.length > 1
+        ? " " + t("按勾选顺序重复每批用量，「全部」按库存，无库存按 1 件。")
+        : "";
+    const prices = p.ironman
+      ? t("铁人模式不使用市场")
+      : t("在售量：+ 为已知下限，— 为未知。≈ 为估价。");
     setNativeText(
       box.querySelector("[data-basis]"),
-      hour
-        ? t(
-            keys
-              ? "按当前每把经验及速度估算，材料不足按补齐计算。"
-              : "按原生选料顺序、现有库存和数量上限估算，经验加成按当前状态。",
-          )
+      levels && batch && view.requested && goal.querySelector("table")
+        ? t(basis) + mix + " " + prices
         : "",
     );
   }
@@ -14986,6 +15124,44 @@ html.dvi-insights
   max-height: min(29vh, 230px);
   overflow: auto;
   overscroll-behavior: contain;
+}
+.dvi-alchemy-plan .dvi-plan-result {
+  margin: 4px 0;
+}
+.dvi-alchemy-cost {
+  display: flex;
+  gap: 2px 18px;
+  flex-wrap: wrap;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dvi-alchemy-cost b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.dvi-alchemy-plan .dvi-materials {
+  table-layout: fixed;
+  margin-top: 4px;
+}
+.dvi-alchemy-plan .dvi-materials :is(th, td) {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.dvi-alchemy-plan .dvi-materials :is(th, td):first-child {
+  width: 30%;
+}
+.dvi-alchemy-plan .dvi-materials :is(th, td):last-child {
+  color: var(--brass, #9a6212);
+  font-weight: 600;
+}
+.dvi-alchemy-plan .dvi-materials td small {
+  font-size: inherit;
+  color: var(--ink-muted);
+}
+.dvi-alchemy-plan [data-basis]:not(:empty) {
+  display: block;
+  color: var(--ink-muted);
 }
 @media (max-width: 600px) {
   .dvi-alchemy-rankings > header {
