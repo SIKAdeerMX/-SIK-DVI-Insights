@@ -1,10 +1,12 @@
-# [SIK] DVI Insights 0.4.200
+# [SIK] DVI Insights 0.4.201
 
-[中文安装包 / Download 0.4.200](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.200.user.js)
+[中文安装包 / Download 0.4.201](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.201.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.201 适配正式服 1.0.8492。离线收支核对食物、药水消耗和库存变化，避免重复扣费。穿戴中的装备不再被误计为消耗。记录不完整时显示已知成本，暂不折算净日利。手机显示离线总结时，家园浮钮暂时收起，关闭总结后原位恢复。
 
 0.4.200 修复连续制作时炼金锅的金币/精华排序、价格列及炼金表按钮闪烁的问题。仓库和市场「我的物品」刷新时保留价值排序和估价。
 
@@ -213,6 +215,8 @@ GitHub 和本地安装包从本版起包含固定更新地址。使用 Stay 导�
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+0.4.201 supports game build 1.0.8492. Away reports check food and drink consumption against inventory changes to avoid charging twice. Equipped items no longer count as spending. Incomplete records show known costs and omit daily net profit. On phones, the Home button steps aside during the away report and returns to its saved position when the report closes.
 
 0.4.200 fixes flicker in the cauldron’s coins-per-essence sorting, price column and Alchemy table button during repeated crafting. The bank and My items in the market retain value sorting and estimates during refreshes.
 
