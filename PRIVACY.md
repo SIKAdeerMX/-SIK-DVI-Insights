@@ -18,6 +18,10 @@ The running script uses the current character's HP, current map position, invent
 
 Bank value sorting changes CSS display order only, not the stored bank order. No sorting request is sent; locked slots remain in place. Guild presentation reads the already displayed notice, rules and recruitment text in page memory. Drafts and the matching guild acknowledgement are held only in memory to preserve editing through redraws and return to reading after the native Save succeeds. The plugin does not submit or persist these texts. Native edit controls are required before local Edit is offered. Farming status tiles reuse the game's displayed text and keep the original seed preference control. Decorative artwork and native item sprites are embedded in the script; no asset server is contacted.
 
+Dungeon chest history uses IndexedDB `dvi-insights.dungeon-chests.v1` on the game origin. It saves only the character ID, tick, source, dungeon chest, count, key evidence (confirmed use, a choice matched to a successful opening or a manual entry), guarantee progress when known, coins, jackpots, skin and item quantities from observed openings. It keeps records across reloads until site data is cleared. Disable Dungeon chest history to stop recording. CSV and PNG exports are local. Pace uses the game's recent runs and personal records without storing run details in chest history. Only Share writes a report without character names or IDs to the clipboard. The plugin never reads the clipboard.
+
+地牢开箱统计按角色在游戏站点的 IndexedDB 中保存开箱时间、来源、箱子、数量、钥匙品质及依据（已核对消耗、匹配成功结算的当时选择或手动补记）、已知的保底进度、金币、大奖、外观和物品数量。不按天清理，未匹配结算的选择不写入数据库。关闭「地牢开箱统计」会停止记录，已保存的数据保留。清除站点数据会移除记录。CSV 和战报 PNG 仅在本机导出。车速取自游戏的近期记录与个人最快纪录，开箱统计不另存跑图明细。点击「分享」时复制不含角色名与账号 ID 的战报图片，插件不读取剪贴板，不上传。
+
 Local storage entries on the game origin:
 
 | Key | Contents |

@@ -1,10 +1,16 @@
-# [SIK] DVI Insights 0.4.201
+# [SIK] DVI Insights 0.4.211
 
-[中文安装包 / Download 0.4.201](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.201.user.js)
+[中文安装包 / Download 0.4.211](https://raw.githubusercontent.com/SIKAdeerMX/-SIK-DVI-Insights/main/%5BSIK%5D%20DVI%E4%BF%A1%E6%81%AF%E5%A2%9E%E5%BC%BA0.4.211.user.js)
 
 By SIKAer · [MIT](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/LICENSE) · [Privacy](https://github.com/SIKAdeerMX/-SIK-DVI-Insights/blob/main/PRIVACY.md)
 
 ## 中文介绍
+
+0.4.211 的「开箱期望」可以从「收获记录 → 地牢」或地牢记录打开。实际收益与开箱期望都扣除该批钥匙估价。战报标出相差的金额和百分比，偏差越大，数字越醒目。日轮、骑士和飞龙组成一整幅透光彩窗，右上角保留地牢原景。系统开启减少动态效果时保持静止。下方按实际掉落总价列出前三类物品，展示实得数量和期望数量。车速按对应地牢近期成功通关的平均用时计算，旁边标出个人最快纪录。
+
+「高光一批」选取当前筛选范围内净收益相对期望百分比最高的一批。也可以从「明细 → 晒这一批」自己选。点「分享」复制图片，无法复制时可保存 PNG。战报在本机生成，省略角色名和账号 ID，不会自动发送。
+
+游戏能补录近 7 天。记录按角色保存在当前浏览器，清除游戏站点数据会移除历史。「明细」可补记未知钥匙、查看每批掉落并导出全部 CSV。钥匙品质优先取已确认消耗或结算时匹配的选择，其余按手动补记或所选假设估算。收益按当前可用行情估算，不计报名费和战斗补给。「累计」可以推算缺失记录的开箱数，不能恢复当时的掉落。
 
 0.4.201 适配正式服 1.0.8492。离线收支核对食物、药水消耗和库存变化，避免重复扣费。穿戴中的装备不再被误计为消耗。记录不完整时显示已知成本，暂不折算净日利。手机显示离线总结时，家园浮钮暂时收起，关闭总结后原位恢复。
 
@@ -215,6 +221,12 @@ GitHub 和本地安装包从本版起包含固定更新地址。使用 Stay 导�
 - 轻量更新提醒重新打开页面时检查 Greasy Fork 公开版本信息，随后每小时检查、失败后 15 分钟重试；跨标签共享一分钟最短间隔。设置独立挂载，显示运行版本、立即检查与更新页面入口。有新版时显示独立小提示，手机切换界面也可见；可关闭自动检查或忽略当前版本。不强制更新，不上传角色数据。
 
 ## English description
+
+In 0.4.211, open Expected loot from Loot log → Dungeons or the dungeon run log. Both actual and expected profit deduct the estimated cost of each batch's keys. The card shows the difference in coins and as a percentage. Larger deviations get larger type. The native dungeon scene fades into a bright stained-glass window depicting a knight facing a dragon. The percentage gently pulses unless reduced motion is enabled. See actual and expected counts for the top three drops by total value, average clear time and your personal best for the displayed dungeons.
+
+Best selects the batch with the highest relative net result within the current filters. Pick a specific batch in Batches. Share copies the card as an image, with PNG download available if copying fails. The card omits character names and account IDs and stays local until you send it.
+
+The game supplies up to seven days of opening history. Imported records stay in the current browser by character until site data is cleared. Use Batches to review drops, enter missing key tiers or export all records as CSV. Estimates use confirmed keys, matched selections, manual entries or the selected assumption in that order. Pricing uses available quotes and excludes entry fees and supplies. Lifetime can estimate the number of chests used but cannot recover missing drops.
 
 0.4.201 supports game build 1.0.8492. Away reports check food and drink consumption against inventory changes to avoid charging twice. Equipped items no longer count as spending. Incomplete records show known costs and omit daily net profit. On phones, the Home button steps aside during the away report and returns to its saved position when the report closes.
 
