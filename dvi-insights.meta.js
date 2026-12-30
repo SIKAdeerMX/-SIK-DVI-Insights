@@ -6,8 +6,8 @@
 // @author       SIKAer
 // @copyright    2026, SIKAer
 // @license      MIT
-// @description  Passive XP, work planning, income and offline accounting enhancements for Deep Vein Idle.
-// @description:zh-CN 本地计算经验、材料、工作时间、行动收益和离线收支，融入游戏界面。
+// @description  Local XP estimates, work planning, earnings, offline summaries and dungeon chest reports for Deep Vein Idle.
+// @description:zh-CN 在游戏内查看经验、备料、工作用时、行动收益、离线收支和地牢开箱战报，数据在本机计算。
 // @match        https://deepveinidle.com/*
 // @match        https://www.deepveinidle.com/*
 // @run-at       document-start
